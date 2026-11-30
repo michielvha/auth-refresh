@@ -13,3 +13,36 @@ jobs:
     uses: vhco-pro/go-release-workflow/.github/workflows/go-release.yml@311467ed4ba150944298460af16497abad8b7a69 # v0.1.0
     secrets:
       pgp-private-key: ${{ secrets.PGP_PRIVATE_KEY }}
+
+  # Points the plugin at the release just published. A push made with
+  # GITHUB_TOKEN raises no workflow event, so this commit cuts no further tag.
+  pin:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Only for a tag on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Pin the lock and plugin manifests
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 -I scripts/pin-runtime.py "$TAG"
+      - name: Commit to main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git diff --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "chore(release): pin runtime $TAG [skip ci]"
+          for _ in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1

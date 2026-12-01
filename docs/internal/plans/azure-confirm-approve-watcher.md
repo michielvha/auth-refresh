@@ -1,6 +1,7 @@
 ---
-status: planned
-status_description: "Accepted by owner at R-2 (39fa66a); ready for task breakdown."
+status: in-progress
+status_description: "Claimed on fix/azure-confirm-approve-watcher; implementing tasks T1 to T3."
+branch: fix/azure-confirm-approve-watcher
 issue: https://github.com/michielvha/auth-refresh/issues/15
 goal: "Azure CLI device-code login completes automatically after an Okta MFA tap on both Microsoft confirmation page variants."
 covers:

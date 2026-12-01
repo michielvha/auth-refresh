@@ -101,7 +101,9 @@ This change affects the `auth-refresh` plugin files (`skills/auth-refresh/refere
 
 ## Tasks
 
-None yet; written once the document is planned.
+- [ ] T1 `scripts/test_workflow.py` - add failing watcher test extracting the confirmation watcher block from `skills/auth-refresh/references/workflow.md` for legacy confirm, Approve sign-in, click retry, and non-matching page cases; `python3 -m unittest discover -s scripts -p 'test_*.py'` fails because `workflow.md` does not handle Approve sign-in or click retry yet (AC-01, AC-02)
+- [ ] T2 `skills/auth-refresh/references/workflow.md` - update the after-tap table, confirmation watcher snippet, and `type azure` page list to support both confirmation variants without clicking `This wasn't me`; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-01, AC-02)
+- [ ] T3 `internal/lane/lane_e2e_test.go` - add `/confirm-approve`, `/appverify`, and `/rejected` fixtures, deterministic navigation on `/confirm` and `/confirm-approve`, passive status/whoami coverage for `/confirm-approve`, and the confirm-click subtest; `TMPDIR=/tmp go test -count=1 ./...` and `go vet ./...` and `golangci-lint run` pass, and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/` passes where a verified browser runtime is available (AC-03)
 
 ## Open Questions
 

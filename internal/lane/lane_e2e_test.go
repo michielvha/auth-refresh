@@ -52,11 +52,14 @@ func (f *fakeIdP) count(path string) int {
 const probeInput = `<input name="probe">`
 
 var idpPages = map[string]string{
-	"/login":     `<form><input name="identifier"><input type="password" name="pw"><input type="submit"></form>`,
-	"/password":  `<h2>Verify with your password</h2><input type="password" name="credentials.passcode"><input type="submit" value="Verify">`,
-	"/device":    `<h1>Enter code</h1><p>Enter the code displayed on your app or device.</p><input name="otc"><input type="submit" id="idSIButton9" value="Next">`,
-	"/confirm":   `<h1>Are you trying to sign in to Microsoft Azure CLI?</h1><input type="submit" id="idSIButton9" value="Continue">`,
-	"/challenge": `<p>Push notification sent. On your phone, tap 42 in Okta Verify.</p>`,
+	"/login":           `<form><input name="identifier"><input type="password" name="pw"><input type="submit"></form>`,
+	"/password":        `<h2>Verify with your password</h2><input type="password" name="credentials.passcode"><input type="submit" value="Verify">`,
+	"/device":          `<h1>Enter code</h1><p>Enter the code displayed on your app or device.</p><input name="otc"><input type="submit" id="idSIButton9" value="Next">`,
+	"/confirm":         `<h1>Are you trying to sign in to Microsoft Azure CLI?</h1><input type="submit" id="idSIButton9" value="Continue" onclick="location.href='/appverify'">`,
+	"/confirm-approve": `<h1>Approve sign-in on another device</h1><input type="submit" value="Approve" onclick="location.href='/appverify'"><input type="button" value="This wasn't me" onclick="location.href='/rejected'">`,
+	"/appverify":       `<p>You have signed in to the Microsoft Azure Cross-platform Command Line Interface application</p>`,
+	"/rejected":        `<p>Sign-in rejected</p>`,
+	"/challenge":       `<p>Push notification sent. On your phone, tap 42 in Okta Verify.</p>`,
 	// Reading the body text throws, as a hostile or broken page can.
 	"/unreadable": `<p>secret</p><script>Object.defineProperty(document.body,'innerText',{get(){throw new Error('no text for you')}})</script>`,
 	// The button starts a 5s busy loop shortly after the click returns.
@@ -233,6 +236,7 @@ func TestLaneEndToEnd(t *testing.T) {
 		{"/password", false, false},
 		{"/device", false, false},
 		{"/confirm", false, false},
+		{"/confirm-approve", false, false},
 		{"/challenge", true, false},
 		{"/unreadable", false, true},
 		{"/busy", false, true},
@@ -272,6 +276,41 @@ func TestLaneEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("azure confirm watcher variants click confirm and never reject", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			path     string
+			match    string
+			selector string
+		}{
+			{"legacy confirm", "/confirm", "trying to sign in", "#idSIButton9"},
+			{"approve sign-in", "/confirm-approve", "approve sign-in on another device", `input[value="Approve"]`},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				beforeApprove := idp.count("/appverify")
+				beforeReject := idp.count("/rejected")
+				send(Command{Action: "goto", URL: idp.URL + tc.path})
+				txt := send(Command{Action: "text"})
+				if !txt.OK || !strings.Contains(strings.ToLower(txt.String()), tc.match) {
+					t.Fatalf("text on %s did not match %q: %+v", tc.path, tc.match, txt)
+				}
+				if r := send(Command{Action: "click", Selector: tc.selector}); !r.OK {
+					t.Fatalf("click %s: %+v", tc.selector, r)
+				}
+				if r := send(Command{Action: "waiturl", Pattern: `/appverify$`, MS: 5000}); !r.OK {
+					t.Fatalf("waiturl /appverify: %+v", r)
+				}
+				if got := idp.count("/appverify"); got != beforeApprove+1 {
+					t.Fatalf("/appverify hits = %d, want %d", got, beforeApprove+1)
+				}
+				if got := idp.count("/rejected"); got != beforeReject {
+					t.Fatalf("/rejected hits = %d, want %d (reject button must never be clicked)", got, beforeReject)
+				}
+			})
+		}
+	})
 
 	t.Run("status answers while an action holds the page", func(t *testing.T) {
 		send(Command{Action: "goto", URL: idp.URL + "/password"})

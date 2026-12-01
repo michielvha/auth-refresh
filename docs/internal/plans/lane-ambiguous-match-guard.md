@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Clean R-2 spec review at 39fa66a; awaiting owner answer to Q1 and acceptance."
+status_description: "Folded owner Q1 answer (exact: true default); awaiting scoped R-3 spec review."
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
 covers:
@@ -23,9 +23,9 @@ Every selector action in `internal/lane/server.go` (`click`, `fill`, `fillcred`,
 
 This feature adds an optional `index` field (zero-based integer) to `Command` and a shared locator resolution helper in `internal/lane/server.go`. When `index` is omitted and the locator matches more than one element, the action refuses to run and returns an error containing the match count and up to 5 short element summaries, plus `matches` and `samples` in the JSON result. Password input values are masked as `(filled)` in samples so secrets are never echoed. When `index` is supplied (for example `"index": 0`), the action targets `loc.Nth(index)` directly; negative indices are rejected immediately. `fillcred` validates its lane section and field name before resolving the locator so cross-lane credential attempts still fail with `LANE MISMATCH`.
 
-`clicktext` also gains an optional boolean `exact` field passed to Playwright's `GetByText`. One open question (Q1) asks whether `exact` should default to `true` (safer against accidental substring clicks, breaking for callers that rely on substring matching without `"exact": false`) or `false` (backwards compatible, relying on the multi-match guard alone when multiple elements share a substring).
+`clicktext` also gains an optional boolean `exact` field passed to Playwright's `GetByText`, defaulting to `true` (whole-text match after Playwright whitespace normalization; callers pass `"exact": false` when substring matching is wanted).
 
-No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering ambiguous `clicktext`, exact vs substring `clicktext`, ambiguous selector actions with and without `index`, negative `index`, and password sample masking. Independent spec review R-2 at `39fa66a` returned no findings (model identity unattested); this spec is awaiting an owner answer to Q1 (which will be folded into the spec and re-reviewed) and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
+No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering ambiguous `clicktext`, exact vs substring `clicktext`, ambiguous selector actions with and without `index`, negative `index`, and password sample masking. This revision folds the owner's Q1 decision (`exact: true` default) and awaits scoped independent spec review R-3 and acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
 
 ### Background
 
@@ -47,7 +47,7 @@ In scope:
 - Fail closed when `index` is omitted and the locator matches more than one element, returning a clear error plus `matches` (int) and `samples` (up to 5 short element descriptions) in `Result.Extra`.
 - Mask password input values as `(filled)` in sample descriptions so ambiguity errors never leak secrets.
 - Support `index` (zero-based) to disambiguate intentional multi-match targeting, rejecting negative indices.
-- Support `exact` on `clicktext` (default determined by Q1).
+- Support `exact` on `clicktext`, defaulting to `true` (whole-text match; pass `"exact": false` for substring matching).
 - Validate `fillcred` lane section and field before locator resolution so `LANE MISMATCH` takes precedence over ambiguous selectors.
 - Update `skills/auth-refresh/references/workflow.md` to document `index`, `exact`, and the ambiguous-match error behavior.
 - Add unit tests in `internal/lane/lane_test.go` and end-to-end browser tests in `internal/lane/lane_e2e_test.go`.
@@ -63,7 +63,7 @@ Out of scope:
 
 Add two pointer fields to `Command`:
 - `Index *int` with tag `json:"index,omitempty"` (pointer rather than `int` so `"index": 0` is distinguishable from omitted `nil`).
-- `Exact *bool` with tag `json:"exact,omitempty"` (pointer rather than `bool` so omitted uses the default chosen in Q1 while explicit `true`/`false` overrides it).
+- `Exact *bool` with tag `json:"exact,omitempty"` (pointer rather than `bool` so omitted defaults to `true` while explicit `false` opts into substring matching).
 
 ### Locator resolution (`internal/lane/server.go`)
 
@@ -83,7 +83,7 @@ Replace `first()` with a helper `resolveLocator(loc playwright.Locator, index *i
 ### Action wiring (`internal/lane/server.go`)
 
 - `click`: resolve `p.Locator(c.Selector)`, then `.Click(...)`.
-- `clicktext`: compute `exact` from `c.Exact` (default per Q1), build `p.GetByText(c.Text, playwright.PageGetByTextOptions{Exact: playwright.Bool(exact)})`, resolve with `resolveLocator`, then `.Click(...)`.
+- `clicktext`: default `exact` to `true` (`exact := c.Exact == nil || *c.Exact`), build `p.GetByText(c.Text, playwright.PageGetByTextOptions{Exact: playwright.Bool(exact)})`, resolve with `resolveLocator`, then `.Click(...)`.
 - `fill`: resolve `p.Locator(c.Selector)`, then `.Fill(...)`.
 - `fillcred`: move lane-section and field validation (`LANE MISMATCH`, `field must be user or pass`) before calling `resolveLocator(p.Locator(c.Selector), c.Index, out)`, then look up credential and `.Fill(...)`. This preserves the existing cross-lane test at `internal/lane/lane_e2e_test.go:182-187`.
 - `select`: resolve `p.Locator(c.Selector)`, then `.SelectOption(...)`.
@@ -106,16 +106,16 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 
 - [ ] AC-01: When a selector matches more than one element and `index` is omitted, `click`, `fill`, `fillcred` (for a valid lane/field), `select`, and `html` fail without acting on the page and return `matches` equal to the match count and `samples` containing up to 5 element summaries.
 - [ ] AC-02: When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
-- [ ] AC-03: `clicktext` supports an `exact` boolean option (defaulting as decided in Q1); when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while exact matching or `index` clicks the intended button only.
+- [ ] AC-03: `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
 - [ ] AC-04: When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
-- [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (with its chosen default), and the ambiguous-match refusal behavior.
+- [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
 
 ## Test Plan
 
 | Criterion | Proof |
 | --- | --- |
 | AC-01, AC-02 | Unit test in `internal/lane/lane_test.go` verifies `Command` JSON round-trip for `index: 0`, omitted `index`, and `exact: true/false`; E2E subtests in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) test ambiguity refusal without `index` (asserting `matches` and `samples`, and no page mutation) across all five selector actions (`click`, `fill`, valid-lane `fillcred`, `select`, and `html`), disambiguation via `index: 0` and `index: 1`, negative `index: -1` refusal, and a `> 5` element match (for example 7 matching buttons) asserting `matches: 7` and `len(samples) == 5`. |
-| AC-03 | E2E subtest in `internal/lane/lane_e2e_test.go` loads a page with two buttons whose labels share a substring (for example `Save` and `Save and continue`), verifying `exact: false` without `index` fails with `matches: 2` and clicks neither button, `exact: false` with `index: 1` clicks only `Save and continue`, `exact: true` clicks only `Save`, and the default behavior matches the owner's Q1 choice. |
+| AC-03 | E2E subtest in `internal/lane/lane_e2e_test.go` loads a page with two buttons whose labels share a substring (for example `Save` and `Save and continue`), verifying `exact: false` without `index` fails with `matches: 2` and clicks neither button, `exact: false` with `index: 1` clicks only `Save and continue`, and omitted `exact` (default `true`) clicks only `Save`. |
 | AC-04 | E2E subtest in `internal/lane/lane_e2e_test.go` fills a password input, triggers an ambiguous selector matching two password inputs, and asserts `samples` does not contain the password and contains `(filled)`; existing `cross-lane credentials are refused` subtest continues to pass with `LANE MISMATCH`. |
 | AC-05 | Inspect `skills/auth-refresh/references/workflow.md` driver action notes for `index`, `exact`, and ambiguous-match errors; run `python3 -m unittest discover -s scripts -p 'test_*.py'`. |
 
@@ -125,16 +125,7 @@ None yet; written once the document is planned.
 
 ## Open Questions
 
-### Q1: Should `clicktext` default to exact text matching (`exact: true`) or substring matching (`exact: false`)?
-
-**Recommendation:** A. Default `exact` to `true`, with `"exact": false` available when substring matching is explicitly wanted.
-
-| Option | You get | It costs |
-| --- | --- | --- |
-| **A. Default `exact: true`** | Prevents accidental clicks when one button's label is a substring of another, even if only one currently matches on screen. | Existing callers that pass partial button text to `clicktext` without `"exact": false` will stop matching until updated. |
-| **B. Default `exact: false`** | Full backwards compatibility with existing `clicktext` calls; multi-match cases are still blocked by the match-count guard. | A unique substring match (for example `"Approve"` matching `"Do not approve"`) still clicks silently unless the caller remembers `"exact": true`. |
-
-**Why this is yours:** Choosing the default sets the public contract of `clicktext` and trades off safety against backwards compatibility for existing host notes or scripts.
+None.
 
 ## Review Log
 

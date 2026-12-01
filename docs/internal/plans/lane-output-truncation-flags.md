@@ -112,7 +112,8 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
 
 ## Tasks
 
-- [ ] T1 `internal/lane/lane_test.go`, `internal/lane/lane_e2e_test.go` - add failing unit tests for `truncateUTF8` and browser e2e subtests for `text`, `html`, and `controls` truncation (including separate untruncated+long-password and truncated-control pages); `TMPDIR=/tmp go test -count=1 ./internal/lane/...` fails because `truncateUTF8` does not exist yet (AC-01, AC-02, AC-03, AC-04)
+- [x] T1 `internal/lane/lane_test.go`, `internal/lane/lane_e2e_test.go` - add failing unit tests for `truncateUTF8` and browser e2e subtests for `text`, `html`, and `controls` truncation (including separate untruncated+long-password and truncated-control pages); `TMPDIR=/tmp go test -count=1 ./internal/lane/...` fails because `truncateUTF8` does not exist yet (AC-01, AC-02, AC-03, AC-04)
+      Evidence: `TMPDIR=/tmp go test -count=1 ./internal/lane/...` failed to build with `internal/lane/lane_test.go:172:24: undefined: truncateUTF8`.
 - [ ] T2 `internal/lane/server.go` - implement `truncateUTF8`, emit `truncated: true` and `len` on cut `text`/`html` outputs, and update `controlsJS` and the `controls` handler to emit per-entry `truncated`/`len` and top-level `truncated` while keeping password inputs masked without `truncated`/`len`; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
 - [ ] T3 `skills/auth-refresh/references/workflow.md` - document `truncated` and `len` on `text`, `html`, and `controls` with guidance to switch to `textfull` or a narrower `html` selector; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
 

@@ -60,7 +60,12 @@ var idpPages = map[string]string{
 	// Reading the body text throws, as a hostile or broken page can.
 	"/unreadable": `<p>secret</p><script>Object.defineProperty(document.body,'innerText',{get(){throw new Error('no text for you')}})</script>`,
 	// The button starts a 5s busy loop shortly after the click returns.
-	"/busy": `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/busy":                `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/short-text":          `<p>short body</p>`,
+	"/long-text":           `<p>` + strings.Repeat("a", 3500) + `</p>`,
+	"/long-html":           `<div id="short"><span>ok</span></div><div id="long">` + strings.Repeat("<span>x</span>", 500) + `</div>`,
+	"/controls-short-pass": `<button id="ok">OK</button><input id="pw" type="password" name="pw">`,
+	"/controls-long":       `<button id="ok">OK</button><button id="longbtn">` + strings.Repeat("L", 95) + `</button>`,
 }
 
 func newFakeIdP() *fakeIdP {
@@ -272,6 +277,125 @@ func TestLaneEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("text, html, and controls report truncation flags accurately", func(t *testing.T) {
+		send(Command{Action: "goto", URL: idp.URL + "/short-text"})
+		r := send(Command{Action: "text"})
+		if !r.OK {
+			t.Fatalf("short text: %+v", r)
+		}
+		if _, hasTrunc := r.Extra["truncated"]; hasTrunc {
+			t.Fatalf("short text must omit truncated: %+v", r)
+		}
+		if _, hasLen := r.Extra["len"]; hasLen {
+			t.Fatalf("short text must omit len: %+v", r)
+		}
+
+		send(Command{Action: "goto", URL: idp.URL + "/long-text"})
+		r = send(Command{Action: "text"})
+		if !r.OK || r.Extra["truncated"] != true {
+			t.Fatalf("long text must set truncated:true: %+v", r)
+		}
+		if gotLen, _ := r.Extra["len"].(float64); gotLen < 3500 {
+			t.Fatalf("long text len = %v, want >= 3500", gotLen)
+		}
+		if len(r.String()) > 3000 {
+			t.Fatalf("long text returned %d bytes, want <= 3000", len(r.String()))
+		}
+
+		send(Command{Action: "goto", URL: idp.URL + "/long-html"})
+		r = send(Command{Action: "html", Selector: "#short"})
+		if !r.OK {
+			t.Fatalf("short html: %+v", r)
+		}
+		if _, hasTrunc := r.Extra["truncated"]; hasTrunc {
+			t.Fatalf("short html must omit truncated: %+v", r)
+		}
+		if _, hasLen := r.Extra["len"]; hasLen {
+			t.Fatalf("short html must omit len: %+v", r)
+		}
+
+		r = send(Command{Action: "html", Selector: "#long"})
+		if !r.OK || r.Extra["truncated"] != true {
+			t.Fatalf("long html must set truncated:true: %+v", r)
+		}
+		if gotLen, _ := r.Extra["len"].(float64); gotLen < 7000 {
+			t.Fatalf("long html len = %v, want >= 7000", gotLen)
+		}
+		if h, _ := r.Extra["html"].(string); len(h) > 6000 {
+			t.Fatalf("long html returned %d bytes, want <= 6000", len(h))
+		}
+
+		// Page 1: only short non-password controls + >70-char password input.
+		send(Command{Action: "goto", URL: idp.URL + "/controls-short-pass"})
+		longSecret := strings.Repeat("S", 90)
+		if fr := send(Command{Action: "fill", Selector: "#pw", Text: longSecret}); !fr.OK {
+			t.Fatalf("fill long password: %+v", fr)
+		}
+		r = send(Command{Action: "controls"})
+		if !r.OK {
+			t.Fatalf("controls short+pass: %+v", r)
+		}
+		if _, hasTrunc := r.Extra["truncated"]; hasTrunc {
+			t.Fatalf("short controls + long password must omit top-level truncated: %+v", r)
+		}
+		if strings.Contains(fmt.Sprint(r.Extra["controls"]), longSecret) {
+			t.Fatalf("controls leaked password value")
+		}
+		ctrls, _ := r.Extra["controls"].([]any)
+		var sawPW bool
+		for _, item := range ctrls {
+			m, _ := item.(map[string]any)
+			if _, has := m["truncated"]; has {
+				t.Fatalf("short/password control must omit truncated: %+v", m)
+			}
+			if _, has := m["len"]; has {
+				t.Fatalf("short/password control must omit len: %+v", m)
+			}
+			if m["id"] == "pw" {
+				sawPW = true
+				if m["text"] != "(filled)" {
+					t.Fatalf("password text = %v, want (filled)", m["text"])
+				}
+			}
+		}
+		if !sawPW {
+			t.Fatalf("password control not found in %+v", ctrls)
+		}
+
+		// Page 2: includes a >70-char non-password control alongside a short control.
+		send(Command{Action: "goto", URL: idp.URL + "/controls-long"})
+		r = send(Command{Action: "controls"})
+		if !r.OK || r.Extra["truncated"] != true {
+			t.Fatalf("long controls must set top-level truncated:true: %+v", r)
+		}
+		ctrls, _ = r.Extra["controls"].([]any)
+		var sawLong, sawShort bool
+		for _, item := range ctrls {
+			m, _ := item.(map[string]any)
+			switch m["id"] {
+			case "longbtn":
+				sawLong = true
+				if m["truncated"] != true || m["len"] != float64(95) {
+					t.Fatalf("longbtn metadata = %+v, want truncated:true len:95", m)
+				}
+				if txt, _ := m["text"].(string); len(txt) != 70 {
+					t.Fatalf("longbtn text len = %d, want 70", len(txt))
+				}
+			case "ok":
+				sawShort = true
+				if _, has := m["truncated"]; has {
+					t.Fatalf("short control must omit truncated: %+v", m)
+				}
+				if _, has := m["len"]; has {
+					t.Fatalf("short control must omit len: %+v", m)
+				}
+			}
+		}
+		if !sawLong || !sawShort {
+			t.Fatalf("expected both longbtn and ok in %+v", ctrls)
+		}
+	})
 
 	t.Run("status answers while an action holds the page", func(t *testing.T) {
 		send(Command{Action: "goto", URL: idp.URL + "/password"})

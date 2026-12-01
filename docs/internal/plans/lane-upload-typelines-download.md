@@ -136,9 +136,13 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 ## Acceptance Criteria
 
 - [ ] AC-01: `upload` attaches one or more existing absolute files to a matched `<input type="file">` (and via `filechooser` when `chooser: true`), returns the file count without file contents, and rejects empty `files`, relative paths, missing files, and directories without clicking.
+      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`TestValidateUploadFiles` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [ ] AC-02: `typelines` inserts each line into the focused element with `Enter` between lines (preserving blank lines for `""` entries), returns `lines` count without echoing the text, and rejects an empty `lines` slice.
+      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [ ] AC-03: `download` triggers a download via the matched selector, saves it inside the lane's `out/` directory with mode `0600`, removes Playwright's temporary copy, returns `filename`, `saved`, `path`, and `bytes` without file contents, and rejects path-traversal values in `file` without clicking.
+      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`TestSafeDownloadName` and `TestSaveDownload` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [ ] AC-04: `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
+      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`workflow.md` and Python tests passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 
 ## Test Plan
 
@@ -169,6 +173,7 @@ None.
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 2 should-fix and 1 nit findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
+| 2026-12-01 | R-3 | implementation | `2572771` | unknown | procedural | AC-01 to AC-04 not verified locally (unit/script tests passed; Linux browser-e2e pending) |
 
 ### R-1
 
@@ -196,6 +201,24 @@ PROPOSAL: Replace "the other twelve actions" with "the other 18 actions" or "the
 ### R-2
 
 NO FINDINGS
+
+### R-3
+
+CRITERION: AC-01 `upload` attaches one or more existing absolute files to a matched `<input type="file">` (and via `filechooser` when `chooser: true`), returns the file count without file contents, and rejects empty `files`, relative paths, missing files, and directories without clicking.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, commit `2572771a583fa69dbd241faa2f6a064656bfca77`, `TestValidateUploadFiles` passed and static inspection of `internal/lane/server.go:614-662` and `internal/lane/lane_e2e_test.go:200-305` matches the requirement, `TestLaneEndToEnd` was skipped in normal test runs and failed under `AUTH_REFRESH_E2E=1` because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js` missing) so browser attachment, chooser upload, reply payload, and zero-click rejection were not observed.
+
+CRITERION: AC-02 `typelines` inserts each line into the focused element with `Enter` between lines (preserving blank lines for `""` entries), returns `lines` count without echoing the text, and rejects an empty `lines` slice.
+VERDICT: not verified
+EVIDENCE: `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, commit `2572771a583fa69dbd241faa2f6a064656bfca77`, static inspection of `internal/lane/server.go:664-683` and `internal/lane/lane_e2e_test.go:307-321` shows the implementation and E2E check exist, execution was not observed because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js` missing).
+
+CRITERION: AC-03 `download` triggers a download via the matched selector, saves it inside the lane's `out/` directory with mode `0600`, removes Playwright's temporary copy, returns `filename`, `saved`, `path`, and `bytes` without file contents, and rejects path-traversal values in `file` without clicking.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, commit `2572771a583fa69dbd241faa2f6a064656bfca77`, `TestSafeDownloadName` and `TestSaveDownload` passed (proving filename sanitization, `0600` mode, `Delete()` on success and error, and metadata without file contents), `TestLaneEndToEnd` failed under `AUTH_REFRESH_E2E=1` because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js` missing) so live browser download and zero-click path-traversal refusal were not observed.
+
+CRITERION: AC-04 `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
+VERDICT: not verified
+EVIDENCE: `python3 -m unittest discover -s scripts -p 'test_*.py'`, inspection of `skills/auth-refresh/references/workflow.md:76-80` and `internal/lane/server.go:468-563`, and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, commit `2572771a583fa69dbd241faa2f6a064656bfca77`, `workflow.md` lists `typelines`, `upload`, and `download` and all 8 Python script tests passed, `TestLaneEndToEnd` subtest `"removed actions are gone"` was not observed because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js` missing).
 
 ## Sources
 

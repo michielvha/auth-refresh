@@ -215,6 +215,7 @@ func (f *fakeDownload) SaveAs(path string) error {
 	}
 	return os.WriteFile(path, f.data, 0o644)
 }
+
 func (f *fakeDownload) Delete() error {
 	f.deleted = true
 	return nil

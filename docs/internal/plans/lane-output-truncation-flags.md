@@ -1,6 +1,7 @@
 ---
-status: planned
-status_description: "Accepted by owner at R-2 (39fa66a); ready for task breakdown."
+status: in-progress
+status_description: "Claimed on fix/lane-output-truncation-flags; implementing tasks T1 to T3."
+branch: fix/lane-output-truncation-flags
 issue: https://github.com/michielvha/auth-refresh/issues/16
 goal: "Lane text, html, and controls actions report truncation explicitly with truncated: true and full length whenever they cut output."
 covers:

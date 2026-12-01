@@ -88,8 +88,10 @@ This change affects the `auth-refresh` plugin files (`skills/auth-refresh/refere
 
 ## Acceptance Criteria
 
-- [ ] AC-01: `skills/auth-refresh/references/workflow.md` documents both "Are you trying to sign in to Microsoft Azure CLI?" (`#idSIButton9`) and "Approve sign-in on another device" (`input[value="Approve"]`, never `This wasn't me`) in the after-tap table, the background confirmation watcher, and the `type azure` page list.
-- [ ] AC-02: Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
+- [x] AC-01: `skills/auth-refresh/references/workflow.md` documents both "Are you trying to sign in to Microsoft Azure CLI?" (`#idSIButton9`) and "Approve sign-in on another device" (`input[value="Approve"]`, never `This wasn't me`) in the after-tap table, the background confirmation watcher, and the `type azure` page list.
+      Evidence: inspected `skills/auth-refresh/references/workflow.md:156,169-179,228-229` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (9 tests OK, watcher block extracted cleanly).
+- [x] AC-02: Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
+      Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'`, working tree before T2 commit, Ran 9 tests OK including `test_confirm_watcher_handles_both_variants_retry_and_non_matching` (legacy confirm, Approve sign-in, click retry, and all-non-matching cases).
 - [ ] AC-03: In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
 
 ## Test Plan
@@ -104,7 +106,8 @@ This change affects the `auth-refresh` plugin files (`skills/auth-refresh/refere
 
 - [x] T1 `scripts/test_workflow.py` - add failing watcher test extracting the confirmation watcher block from `skills/auth-refresh/references/workflow.md` for legacy confirm, Approve sign-in, click retry, and non-matching page cases; `python3 -m unittest discover -s scripts -p 'test_*.py'` fails because `workflow.md` does not handle Approve sign-in or click retry yet (AC-01, AC-02)
       Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'` failed on `test_confirm_watcher_handles_both_variants_retry_and_non_matching` with `AssertionError: 'clicked confirm' not found in ''` on the Approve sign-in case.
-- [ ] T2 `skills/auth-refresh/references/workflow.md` - update the after-tap table, confirmation watcher snippet, and `type azure` page list to support both confirmation variants without clicking `This wasn't me`; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-01, AC-02)
+- [x] T2 `skills/auth-refresh/references/workflow.md` - update the after-tap table, confirmation watcher snippet, and `type azure` page list to support both confirmation variants without clicking `This wasn't me`; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-01, AC-02)
+      Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'` passed (Ran 9 tests OK).
 - [ ] T3 `internal/lane/lane_e2e_test.go` - add `/confirm-approve`, `/appverify`, and `/rejected` fixtures, deterministic navigation on `/confirm` and `/confirm-approve`, passive status/whoami coverage for `/confirm-approve`, and the confirm-click subtest; `TMPDIR=/tmp go test -count=1 ./...` and `go vet ./...` and `golangci-lint run` pass, and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/` passes where a verified browser runtime is available (AC-03)
 
 ## Open Questions

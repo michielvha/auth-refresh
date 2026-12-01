@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Folded owner Q1 answer (exact: true default); awaiting scoped R-3 spec review."
+status_description: "Clean R-3 spec review at edf3232 (1 unapplied nit); awaiting owner acceptance."
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
 covers:
@@ -133,6 +133,7 @@ None.
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 2 should-fix findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
+| 2026-12-01 | R-3 | spec | `edf3232` | unknown | procedural | clean (0 blocking, 0 should-fix, 1 unapplied nit) |
 
 ### R-1
 
@@ -153,6 +154,15 @@ PROPOSAL: Use a single non-waiting loc.EvaluateAll call that slices the first 5 
 ### R-2
 
 NO FINDINGS
+
+### R-3
+
+FINDING: F-01
+KIND: factual
+SEVERITY: nit
+WHERE: Design (Failure, concurrency, and compatibility behavior)
+EVIDENCE: This revision folded Q1 so clicktext defaults to exact: true (docs/internal/plans/lane-ambiguous-match-guard.md:26, 50, 66, 86, 109), changing the default from Playwright's substring match (exact: false) to exact whole-text matching. docs/internal/plans/lane-ambiguous-match-guard.md:99 still states that adding optional index and exact fields is additive and only notes the .First() breaking change, without noting that callers passing partial text to clicktext without "exact": false will stop matching. Line 98 also lists retrying with "exact": true even though exact: true is now the default.
+PROPOSAL: Note in Upgrade / rollback that changing clicktext to default exact: true breaks existing callers relying on substring matching until they pass "exact": false, and note in Partial failure / retry that exact: true is already the default when exact is omitted.
 
 ## Sources
 

@@ -155,7 +155,8 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
       Evidence: `TMPDIR=/tmp go test -count=1 ./internal/lane/...` failed to build (`unknown field Files/Chooser/Lines in struct literal of type Command`, `undefined: validateUploadFiles`).
 - [x] T2 `internal/lane/lane.go`, `internal/lane/server.go` - add `Files`, `Chooser`, and `Lines` to `Command`, set `AcceptDownloads: true`, and implement `upload`, `typelines`, `download`, `validateUploadFiles`, `safeDownloadName`, and `saveDownload`; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
       Evidence: `TMPDIR=/tmp go test -count=1 ./...` (including `TestValidateUploadFiles`, `TestSafeDownloadName`, and `TestSaveDownload`), `go vet ./...`, and `golangci-lint run` (0 issues) passed; `TestLaneEndToEnd` skipped locally on macOS arm64 pending Linux `browser-e2e` CI.
-- [ ] T3 `skills/auth-refresh/references/workflow.md` - add `upload`, `typelines`, and `download` to the documented driver actions; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-04)
+- [x] T3 `skills/auth-refresh/references/workflow.md` - add `upload`, `typelines`, and `download` to the documented driver actions; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-04)
+      Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'` passed (Ran 8 tests OK).
 
 ## Open Questions
 

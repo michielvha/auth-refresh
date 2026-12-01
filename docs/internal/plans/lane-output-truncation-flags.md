@@ -100,7 +100,8 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
 - [ ] AC-02: When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
 - [ ] AC-03: When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output.
 - [ ] AC-04: A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
-- [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+- [x] AC-05: `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+      Evidence: inspected `skills/auth-refresh/references/workflow.md:80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (8 tests OK).
 
 ## Test Plan
 
@@ -116,7 +117,8 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
       Evidence: `TMPDIR=/tmp go test -count=1 ./internal/lane/...` failed to build with `internal/lane/lane_test.go:172:24: undefined: truncateUTF8`.
 - [x] T2 `internal/lane/server.go` - implement `truncateUTF8`, emit `truncated: true` and `len` on cut `text`/`html` outputs, and update `controlsJS` and the `controls` handler to emit per-entry `truncated`/`len` and top-level `truncated` while keeping password inputs masked without `truncated`/`len`; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
       Evidence: `TMPDIR=/tmp go test -count=1 ./...` (including all 5 `TestTruncateUTF8` subtests), `go vet ./...`, and `golangci-lint run` (0 issues) passed; `TestLaneEndToEnd` skipped locally on macOS arm64 pending Linux `browser-e2e` CI.
-- [ ] T3 `skills/auth-refresh/references/workflow.md` - document `truncated` and `len` on `text`, `html`, and `controls` with guidance to switch to `textfull` or a narrower `html` selector; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
+- [x] T3 `skills/auth-refresh/references/workflow.md` - document `truncated` and `len` on `text`, `html`, and `controls` with guidance to switch to `textfull` or a narrower `html` selector; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
+      Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'` passed (Ran 8 tests OK).
 
 ## Open Questions
 

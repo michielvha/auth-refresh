@@ -93,6 +93,7 @@ This change affects the `auth-refresh` plugin files (`skills/auth-refresh/refere
 - [x] AC-02: Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
       Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'`, working tree before T2 commit, Ran 9 tests OK including `test_confirm_watcher_handles_both_variants_retry_and_non_matching` (legacy confirm, Approve sign-in, click retry, and all-non-matching cases).
 - [ ] AC-03: In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
+      Evidence: R-3 (`9560758`): not verified locally on macOS arm64 (Playwright driver 1.62.1 / Linux amd64 browser runtime not installed; awaits Linux `browser-e2e` CI verification).
 
 ## Test Plan
 
@@ -122,6 +123,7 @@ None.
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 3 should-fix findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
+| 2026-12-01 | R-3 | implementation | `9560758` | unknown | procedural | AC-01, AC-02 met; AC-03 not verified locally (Linux browser-e2e pending) |
 
 ### R-1
 
@@ -149,6 +151,20 @@ PROPOSAL: Add an explicit non-matching page case to Design > Tests item 2 and th
 ### R-2
 
 NO FINDINGS
+
+### R-3
+
+CRITERION: AC-01 `skills/auth-refresh/references/workflow.md` documents both "Are you trying to sign in to Microsoft Azure CLI?" (`#idSIButton9`) and "Approve sign-in on another device" (`input[value="Approve"]`, never `This wasn't me`) in the after-tap table, the background confirmation watcher, and the `type azure` page list.
+VERDICT: met
+EVIDENCE: Inspected `skills/auth-refresh/references/workflow.md:156,169-179,228-229` and ran `python3 -m unittest discover -s scripts -p 'test_*.py' -v`, `9560758ada51535212b38cc86fc550306782451e`, all three locations document both variants with their selectors and the warning never to click "This wasn't me" and 9 of 9 tests passed with the watcher block extracted cleanly, no limitations.
+
+CRITERION: AC-02 Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
+VERDICT: met
+EVIDENCE: Ran `python3 -m unittest discover -s scripts -p 'test_*.py' -v` and inspected `scripts/test_workflow.py:29-129`, `9560758ada51535212b38cc86fc550306782451e`, 9 of 9 tests passed including `test_confirm_watcher_handles_both_variants_retry_and_non_matching` covering legacy confirm, Approve sign-in, click failure retry, and 60 non-matching polls against the extracted `workflow.md` snippet, uses a stubbed `auth-refresh` CLI and no-op `sleep`.
+
+CRITERION: AC-03 In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
+VERDICT: not verified
+EVIDENCE: Inspected `internal/lane/lane_e2e_test.go:58-61,239,280-313` and ran `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, `9560758ada51535212b38cc86fc550306782451e`, unit tests and `go vet` passed and the E2E subtests exist and compile, but `TestLaneEndToEnd` failed at `lane_e2e_test.go:138` because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js missing`) so headless Chromium execution was not observed.
 
 ## Sources
 

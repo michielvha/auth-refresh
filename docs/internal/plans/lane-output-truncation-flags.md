@@ -1,0 +1,127 @@
+---
+status: draft
+status_description: "Drafted for independent spec review; not yet reviewed or accepted."
+issue: https://github.com/michielvha/auth-refresh/issues/16
+goal: "Lane text, html, and controls actions report truncation explicitly with truncated: true and full length whenever they cut output."
+covers:
+  - internal/lane/server.go
+  - internal/lane/lane_e2e_test.go
+  - internal/lane/lane_test.go
+  - skills/auth-refresh/references/workflow.md
+---
+
+# Plan: Explicit truncation flags on text, html, and controls lane actions
+
+Make the `text`, `html`, and `controls` lane actions signal whenever they cut output by setting `truncated: true` and reporting the full length as `len`, and update the workflow instructions so agents switch to `textfull` or a narrower `html` selector when they see the flag.
+
+## Context
+
+### Owner summary
+
+The `text`, `html`, and `controls` actions in `internal/lane/server.go` silently slice long output at 3000 bytes (`text`), 6000 bytes (`html`), and 70 characters per control (`controls`). When a page is long or holds a long value such as a freshly minted token, the agent receives an apparently complete response with the needed content missing and wastes debugging turns before realizing the output was cut.
+
+This feature keeps the existing output caps so normal responses stay compact, and adds explicit truncation metadata whenever output is cut:
+- `text`: when full page text exceeds 3000 bytes, slices safely on a UTF-8 boundary within 3000 bytes and sets top-level `truncated: true` and `len: <full byte length>`.
+- `html`: when inner HTML exceeds 6000 bytes, slices safely on a UTF-8 boundary within 6000 bytes and sets top-level `truncated: true` and `len: <full byte length>`.
+- `controls`: for each non-secret visible control whose trimmed text exceeds 70 characters, sets `truncated: true` and `len: <full character length>` on that control object and sets top-level `truncated: true` on the action result. Password inputs (`type === "password"`) continue to report `(filled)` or `""` and never set `truncated` or `len`, so password length is never leaked.
+
+When output fits within the limit, `truncated` and `len` are omitted so existing untruncated responses keep their exact shape. `skills/auth-refresh/references/workflow.md` is updated to document the flag and direct agents to use `textfull` or a narrower `html` selector when `truncated: true` appears.
+
+No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering inputs both below and above each action's limit plus password masking. This spec is a draft awaiting independent spec review and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
+
+### Background
+
+**Harm statement:** Agents driving browser lanes rely on `text`, `html`, and `controls` to inspect page state and read generated values. Silent truncation hides tokens or lower-page content without any signal, causing false diagnoses (such as treating a populated page as empty) and wasted debugging rounds. The problem recurs on any long page and does not heal on its own. The simplest alternative without changing the driver would be instructing agents in `workflow.md` to always call `textfull` and inspect files on disk, or to guess when output looks short. Adding `truncated` and `len` flags in the driver beats that alternative because small pages stay inline in one JSON reply, while long pages signal truncation deterministically without extra file reads.
+
+Current repository state observed on `main`:
+- `internal/lane/server.go:508-514`: `text` calls `bodyText(p)` and runs `if len(t) > 3000 { t = t[:3000] }` without setting any truncation field.
+- `internal/lane/server.go:515-525`: `textfull` writes the full text to a file via `SafeOutFile` and returns `saved` and `len: len(t)` (byte length).
+- `internal/lane/server.go:526-532`: `html` calls `first().InnerHTML(...)` and runs `if len(h) > 6000 { h = h[:6000] }` without setting any truncation field.
+- `internal/lane/server.go:533-536` and `650-658`: `controls` evaluates `controlsJS`, which slices each non-password control's trimmed text with `.slice(0, 70)` and returns an array of control objects without recording whether any entry was cut.
+- `skills/auth-refresh/references/workflow.md:76-79`: lists `text`, `textfull {file}`, `html {selector}`, and `controls`, with no mention of output limits or truncation flags.
+
+## Scope
+
+In scope:
+- Add a UTF-8-safe truncation helper in `internal/lane/server.go` for `text` (limit 3000 bytes) and `html` (limit 6000 bytes) that sets `out["truncated"] = true` and `out["len"] = len(full)` when truncated, and omits both fields when not truncated or when an error occurs.
+- Update `controlsJS` and the `controls` handler in `internal/lane/server.go` so each truncated non-secret control includes `truncated: true` and `len: <full JS string length>`, and the `controls` result includes top-level `truncated: true` whenever at least one returned control was truncated.
+- Ensure password inputs (`el.type === 'password'`) never emit `truncated` or `len` regardless of password length.
+- Update `skills/auth-refresh/references/workflow.md` to explain `truncated: true` / `len` and instruct the agent to switch to `textfull` or a narrower `html` selector when it sees `truncated: true`.
+- Add unit tests for the truncation helper in `internal/lane/lane_test.go` and end-to-end browser tests in `internal/lane/lane_e2e_test.go` for `text`, `html`, and `controls` (truncated, untruncated, and long password input).
+
+Out of scope:
+- Changing the existing cap sizes (3000 for `text`, 6000 for `html`, 70 for `controls`).
+- Adding pagination, offset, or custom limit parameters to `text`, `html`, or `controls`.
+- Adding truncation flags to `textfull` (it writes the full text to disk and already reports `len`).
+
+## Design
+
+### Truncation helper for `text` and `html` (`internal/lane/server.go`)
+
+Add a small helper `truncateUTF8(s string, maxBytes int) (out string, fullLen int, truncated bool)` in `internal/lane/server.go`:
+- If `len(s) <= maxBytes`, return `(s, len(s), false)`.
+- Otherwise, find the largest index `<= maxBytes` that lies on a UTF-8 rune boundary (avoiding splitting a multi-byte character in the middle, which `encoding/json` would turn into replacement characters), and return `(s[:cut], len(s), true)`.
+- Recording `fullLen = len(s)` matches `textfull`'s existing `out["len"] = len(t)` at `internal/lane/server.go:524` (one-line reason for bytes over runes: consistent with `textfull` and existing byte caps).
+
+In `server.act`:
+- `case "text"`: call `bodyText(p)`. If `err != nil`, return `err` without setting `truncated` or `len`. Otherwise call `truncateUTF8(t, 3000)`. Set `out["text"] = clipped`. If `truncated`, set `out["truncated"] = true` and `out["len"] = fullLen`.
+- `case "html"`: call `first().InnerHTML(...)`. If `err != nil`, return `err` without setting `truncated` or `len`. Otherwise call `truncateUTF8(h, 6000)`. Set `out["html"] = clipped`. If `truncated`, set `out["truncated"] = true` and `out["len"] = fullLen`.
+
+### `controls` truncation (`internal/lane/server.go`)
+
+Update `controlsJS` (`internal/lane/server.go:650-658`):
+- For each element matching `input,button,a,[role=button],select,textarea`:
+  - Keep `const isSecret = el.type === 'password'`.
+  - Compute `const raw = isSecret ? '' : (el.innerText || el.value || el.placeholder || '').trim()`.
+  - Keep `text`: if `isSecret`, `el.value ? '(filled)' : ''`; else `raw.slice(0, 70)`.
+  - If `!isSecret && raw.length > 70`, attach `truncated: true` and `len: raw.length` to the control object. Do not attach `truncated` or `len` when `isSecret` is true or `raw.length <= 70`.
+- Filter visible controls with `f.visible && (f.text || f.name || f.id)` as before.
+- Return `{controls: list, truncated: list.some(f => f.truncated === true)}` from `controlsJS` (or inspect the returned slice in Go). Returning an object `{controls, truncated}` from `controlsJS` avoids re-walking `[]any` in Go; in `case "controls"`, if `err != nil` return `err`, otherwise extract `controls` into `out["controls"]` and, when `truncated` is true, set `out["truncated"] = true`. Top-level `len` is omitted for `controls` because each control has its own text length, carried on the truncated entry itself.
+
+### Workflow instructions (`skills/auth-refresh/references/workflow.md`)
+
+Beside the driver actions list (`skills/auth-refresh/references/workflow.md:76-79`), document that `text`, `html`, and `controls` add `"truncated":true` (and `"len"` for the full length) when output is cut, and instruct the agent to switch to `textfull` (for `text`) or a narrower `html` selector (for `html` or a truncated `controls` entry) whenever `truncated: true` appears.
+
+### Failure, concurrency, and compatibility behavior
+
+- **Concurrent requests:** `text`, `html`, and `controls` are read-only actions serialized by `s.mu` in `server.cmd` (`internal/lane/server.go:428-430`).
+- **Partial failure:** If `bodyText`, `InnerHTML`, or `Evaluate` returns an error, `act` returns that error and does not emit misleading `truncated` or `len` metadata.
+- **Retry / replay:** All three actions are idempotent reads; repeating a call after seeing `truncated: true` with `textfull` or a narrower `html` selector has no side effects.
+- **Upgrade / rollback:** Adding optional fields `truncated` and `len` only when output is cut is additive and backwards compatible with existing callers that ignore unknown JSON keys. Rolling back removes the optional fields without affecting saved lane state.
+
+### Release path
+
+This change modifies the Go binary (`internal/lane/server.go`) and skill workflow documentation (`skills/auth-refresh/references/workflow.md`). Merging to `main` triggers `.github/workflows/ci.yml` (`verify` and `browser-e2e`), then `version` and `.github/workflows/release.yml`, which builds signed release archives and pins `auth-refresh.lock.json` and plugin manifests.
+
+## Acceptance Criteria
+
+- [ ] AC-01: When page text exceeds 3000 bytes, `text` returns output capped within 3000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when page text is 3000 bytes or shorter, `truncated` and `len` are absent.
+- [ ] AC-02: When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
+- [ ] AC-03: When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, `truncated` is absent from entries and top-level output.
+- [ ] AC-04: A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
+- [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+
+## Test Plan
+
+| Criterion | Proof |
+| --- | --- |
+| AC-01, AC-02 | Unit tests in `internal/lane/lane_test.go` (`TMPDIR=/tmp go test ./internal/lane/...`) verify `truncateUTF8` on short, exact-limit, over-limit ASCII, and over-limit multi-byte UTF-8 strings; E2E subtests in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) verify `text` (>3000 bytes and <=3000 bytes) and `html` (>6000 bytes and <=6000 bytes). |
+| AC-03, AC-04 | E2E subtest in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) loads a page with a short button, a button/input with >70-character text, and a password input filled with >70 characters, asserting per-entry and top-level `truncated`/`len` on the long non-secret control, absence on the short control and password input, and absence of the password text. |
+| AC-05 | Inspect `skills/auth-refresh/references/workflow.md` driver action documentation for `truncated`, `textfull`, and narrower `html` selector guidance; run `python3 -m unittest discover -s scripts -p 'test_*.py'` to verify workflow script tests still pass. |
+
+## Tasks
+
+None yet; written once the document is planned.
+
+## Open Questions
+
+None.
+
+## Review Log
+
+| Date | Review | Kind | Commit | Model | Isolation | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+
+## Sources
+
+- [michielvha/auth-refresh#16](https://github.com/michielvha/auth-refresh/issues/16): Problem statement, current limits, and proposed `truncated` / `len` response fields and workflow guidance.

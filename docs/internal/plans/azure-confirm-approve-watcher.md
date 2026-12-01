@@ -1,0 +1,115 @@
+---
+status: draft
+status_description: "Drafted for independent spec review; not yet reviewed or accepted."
+issue: https://github.com/michielvha/auth-refresh/issues/15
+goal: "Azure CLI device-code login completes automatically after an Okta MFA tap on both Microsoft confirmation page variants."
+covers:
+  - skills/auth-refresh/references/workflow.md
+  - internal/lane/lane_e2e_test.go
+  - scripts/test_workflow.py
+---
+
+# Plan: Azure CLI confirm watcher for Approve sign-in page
+
+Update the Azure CLI post-MFA confirmation watcher and workflow instructions so the agent automatically confirms both the legacy "Are you trying to sign in to Microsoft Azure CLI?" page and the newer "Approve sign-in on another device" page, backed by automated browser and workflow script tests.
+
+## Context
+
+### Owner summary
+
+Microsoft replaced the Azure CLI device-code confirmation screen on `login.microsoftonline.com/login.srf` with a page titled "Approve sign-in on another device" that renders two `<input>` buttons, `Approve` and `This wasn't me`, instead of the older "Are you trying to sign in to Microsoft Azure CLI?" heading with `#idSIButton9`. Because the documented watcher in `skills/auth-refresh/references/workflow.md` only matches "trying to sign in" and clicks `#idSIButton9`, `az login` hangs after the owner answers the Okta MFA tap until someone intervenes manually.
+
+This feature updates the workflow instructions and background watcher snippet in `skills/auth-refresh/references/workflow.md` to recognize both confirmation variants, clicking `#idSIButton9` on the legacy page and `input[value="Approve"]` on the new page while never clicking `This wasn't me`. It adds a `/confirm-approve` fixture and browser end-to-end test in `internal/lane/lane_e2e_test.go`, plus a shell-level workflow test in `scripts/test_workflow.py` that extracts and executes the exact watcher snippet from `workflow.md` against stubbed lane responses for both variants.
+
+No Go runtime code in `internal/lane` or `cmd/auth-refresh` matches Microsoft confirmation pages, so the binary itself is unchanged. Cutting a new release tag happens automatically via CI on merge to `main`, and bumping the `auth-refresh` pin in `michielvha/vh-adlc` plus running a live `start az` with an owner Okta MFA tap are out of scope for this repository's PR and remain separate post-merge steps.
+
+No checks have been executed yet for this change; validation is planned through `python3 -m unittest discover -s scripts -p 'test_*.py'` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`. This spec is a draft awaiting independent spec review and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, releasing, and cross-repository pin updates remain separate approvals.
+
+### Background
+
+**Harm statement:** Every unattended or remote Azure CLI login refresh fails after the owner taps the Okta MFA push whenever Microsoft serves the "Approve sign-in on another device" screen. `az login --use-device-code` polls until the device code expires (about 15 minutes, per `skills/auth-refresh/references/workflow.md:304`), leaving the session dead and forcing the owner to diagnose the stall and manually run a click command. The problem does not heal on its own. The simplest alternative without updating the watcher and adding tests would be to document a manual fallback instructing the operator to inspect a screenshot and run `click input[value="Approve"]` after every tap, or to edit the workflow text without test coverage. Updating the watcher and backing it with tests beats both alternatives because removing the post-tap deadlock is the core reason the watcher exists (`skills/auth-refresh/references/workflow.md:165-178`), and automated tests prevent a regression in the bash matcher or selector from going unnoticed.
+
+Current repository state observed on `main`:
+- `skills/auth-refresh/references/workflow.md:156` lists only `Microsoft "Are you trying to sign in to Microsoft Azure CLI?"` and `Click #idSIButton9` in the after-tap table.
+- `skills/auth-refresh/references/workflow.md:169-175` polls `auth-refresh lane send <lane> '{"action":"text"}'` every 3 seconds for up to 60 iterations, matching only `grep -qi "trying to sign in"` and clicking `#idSIButton9`.
+- `skills/auth-refresh/references/workflow.md:224` lists only `"Are you trying to sign in..."` in the `type azure` page list.
+- `internal/lane/lane_e2e_test.go:58` defines `/confirm` with `<h1>Are you trying to sign in to Microsoft Azure CLI?</h1><input type="submit" id="idSIButton9" value="Continue">`, and line 235 checks `/confirm` in the passive status/whoami loop.
+- No production Go file under `cmd/` or `internal/` matches Microsoft confirmation page text or `#idSIButton9` (verified with `grep -rnE 'trying to sign in|idSIButton9' cmd internal skills scripts README.md`).
+
+## Scope
+
+In scope:
+- Update `skills/auth-refresh/references/workflow.md` in three places: the after-tap table (line 156), the background confirmation watcher snippet (lines 169-175), and the `type azure` page list (line 224).
+- Add a `/confirm-approve` page fixture to `internal/lane/lane_e2e_test.go`, include it in the passive status/whoami test table, and add an end-to-end subtest verifying both confirmation pages click their respective confirm button and never click `This wasn't me`.
+- Add a test in `scripts/test_workflow.py` that extracts the confirmation watcher bash snippet directly from `skills/auth-refresh/references/workflow.md` and executes it against a stub `auth-refresh` command for both page variants and a non-matching page.
+
+Out of scope:
+- Changes to production Go code in `cmd/` or `internal/` (none currently parses Microsoft confirm pages).
+- Bumping the `auth-refresh` plugin pin in `michielvha/vh-adlc`'s `.claude-plugin/marketplace.json` (separate repository, handled after a new release is cut).
+- Running a live `start az` against Microsoft and Okta on the host (requires an owner MFA tap and runs after release/update on the target host).
+
+## Design
+
+### Workflow documentation (`skills/auth-refresh/references/workflow.md`)
+
+1. **After-tap table (line 156):** Update the `az device code` row to name both Microsoft screens: `"Are you trying to sign in to Microsoft Azure CLI?"` (click `#idSIButton9`) and `"Approve sign-in on another device"` (click `input[value="Approve"]`, never `This wasn't me`).
+2. **Background watcher snippet (lines 169-175):** Capture one `text` response per iteration into a shell variable so each poll makes a single socket call to the lane, then branch:
+   - If the output matches `trying to sign in` (case-insensitive), send `{"action":"click","selector":"#idSIButton9"}`. Only echo `clicked confirm` and `break` if the click command exits 0.
+   - Else if the output matches `approve sign-in on another device` (case-insensitive), send `{"action":"click","selector":"input[value=\"Approve\"]"}`. Only echo `clicked confirm` and `break` if the click command exits 0.
+   - Never match or click `This wasn't me`.
+   - Keep the 60-iteration, 3-second sleep bound (3 minutes total).
+3. **`type azure` page list (line 224):** Add a bullet for `"Approve sign-in on another device"` instructing the agent to click `input[value="Approve"]` (or let the watcher do it) and never click `This wasn't me`, noting that `<input>` button labels do not appear in `text` output.
+
+### Failure, concurrency, and compatibility behavior
+
+- **Concurrent lane calls:** The watcher runs concurrently with the background `az login` CLI process and any agent inspection. The lane server serializes all `POST /cmd` calls with `s.mu` (`internal/lane/server.go:428-430`), so a poll cannot interleave mid-click with another lane command.
+- **Partial failure / retry:** If the page text appears slightly before the button is clickable and the `click` command exits non-zero, gating `break` on the click's exit status causes the loop to retry on the next 3-second poll instead of exiting prematurely without clicking.
+- **Replay / idempotency:** Once the confirm click succeeds, the loop breaks immediately so it does not click a second time. If Microsoft serves the legacy page, the `#idSIButton9` branch still fires unchanged.
+- **Upgrade / rollback:** Because the change is confined to the skill workflow reference and tests, upgrading or rolling back requires no state migration or binary protocol change.
+
+### Tests
+
+1. **`internal/lane/lane_e2e_test.go`:**
+   - Add `/confirm-approve` to `idpPages` with `<h1>Approve sign-in on another device</h1><input type="submit" value="Approve" onclick="fetch('/approved')"><input type="button" value="This wasn't me" onclick="fetch('/rejected')">` (or a form/link navigation to `/appverify` on Approve and `/rejected` on `This wasn't me` so the click outcome is observable both via `idp.count(...)` and page URL/text).
+   - Add `{"/confirm-approve", false, false}` to the passive status/whoami table at lines 227-239.
+   - Add a subtest in `TestLaneEndToEnd` that navigates to `/confirm` and `/confirm-approve`, verifies the `text` response matches the respective watcher pattern, clicks the corresponding selector (`#idSIButton9` or `input[value="Approve"]`), and asserts that the approve action fired (hit count incremented / landed on `/appverify`) and the reject endpoint hit count stayed 0.
+2. **`scripts/test_workflow.py`:**
+   - Extract the confirmation watcher bash snippet from `skills/auth-refresh/references/workflow.md` (locating the fenced bash block containing `clicked confirm`), substitute a test lane name for `<lane>`, and run it with a stub `auth-refresh` executable on `PATH` and `sleep` replaced by a no-op stub:
+     - Case 1: stub returns `{"ok":true,"text":"Are you trying to sign in to Microsoft Azure CLI?"}` on poll 2 -> verifies the stub received `click` with `#idSIButton9` and output includes `clicked confirm`.
+     - Case 2: stub returns `{"ok":true,"text":"Approve sign-in on another device"}` on poll 2 -> verifies the stub received `click` with `input[value="Approve"]`, never received `This wasn't me`, and output includes `clicked confirm`.
+     - Case 3: stub returns a failed click on poll 1 and succeeds on poll 2 -> verifies the watcher retries and succeeds on poll 2.
+
+### Release path
+
+This change affects the `auth-refresh` plugin files (`skills/auth-refresh/references/workflow.md`). Merging to `main` runs `.github/workflows/ci.yml` (`verify` and `browser-e2e`), which then runs `version` and triggers `.github/workflows/release.yml` on tag push to publish a release and update `auth-refresh.lock.json` and plugin manifests. Updating the downstream marketplace pin in `michielvha/vh-adlc` is tracked separately after publication.
+
+## Acceptance Criteria
+
+- [ ] AC-01: `skills/auth-refresh/references/workflow.md` documents both "Are you trying to sign in to Microsoft Azure CLI?" (`#idSIButton9`) and "Approve sign-in on another device" (`input[value="Approve"]`, never `This wasn't me`) in the after-tap table, the background confirmation watcher, and the `type azure` page list.
+- [ ] AC-02: Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
+- [ ] AC-03: In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
+
+## Test Plan
+
+| Criterion | Proof |
+| --- | --- |
+| AC-01 | Inspect `skills/auth-refresh/references/workflow.md` after-tap table, watcher block, and `type azure` page list; verify both variants and the reject warning are present and `scripts/test_workflow.py` extracts the watcher block without error. |
+| AC-02 | `python3 -m unittest discover -s scripts -p 'test_*.py'` executes the watcher snippet extracted from `skills/auth-refresh/references/workflow.md` against stubbed responses for legacy confirm, Approve sign-in, and click-retry cases and passes. |
+| AC-03 | `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/` exercises `/confirm-approve` in both the passive status/whoami loop and the confirm-click subtest, asserting approve hit count is 1 and reject hit count is 0. |
+
+## Tasks
+
+None yet; written once the document is planned.
+
+## Open Questions
+
+None.
+
+## Review Log
+
+| Date | Review | Kind | Commit | Model | Isolation | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+
+## Sources
+
+- [michielvha/auth-refresh#15](https://github.com/michielvha/auth-refresh/issues/15): Problem report, observed Microsoft `Approve sign-in on another device` page markup, selector behavior, and acceptance expectations.

@@ -1,0 +1,163 @@
+---
+status: draft
+status_description: "Drafted for independent spec review; not yet reviewed or accepted."
+issue: https://github.com/michielvha/auth-refresh/issues/18
+goal: "The Go browser lane supports upload, typelines, and download actions safely so remaining workflows can retire the old JS driver."
+covers:
+  - internal/lane/lane.go
+  - internal/lane/server.go
+  - internal/lane/lane_e2e_test.go
+  - internal/lane/lane_test.go
+  - skills/auth-refresh/references/workflow.md
+---
+
+# Plan: Lane actions for file upload, multi-line typing, and downloads
+
+Add `upload`, `typelines`, and `download` actions to the Go lane driver in `internal/lane`, enforcing absolute existing paths on `upload`, `SafeOutFile` containment and `0600` permissions on `download`, and no content echoing in action replies.
+
+## Context
+
+### Owner summary
+
+Two automation workflows on a host still depend on the legacy JS browser driver because the Go lane lacks three actions: `upload` and `typelines` (for sending Outlook mail with attachments and multi-line bodies in a rich editor) and `download` (for saving a generated GitHub App private key). Every other action those workflows use already exists in `internal/lane/server.go`.
+
+This feature adds all three actions to `Command` (`internal/lane/lane.go`) and `server.act` (`internal/lane/server.go`):
+- `upload`: accepts `selector`, `files` (non-empty list of existing absolute non-directory paths), and optional `chooser` (boolean). Without `chooser`, it calls Playwright's `SetInputFiles` on the matched `<input type="file">`. With `chooser: true`, it clicks the selector inside `ExpectFileChooser` and calls `SetFiles`, supporting hidden file inputs. It returns the uploaded file count and never echoes file contents.
+- `typelines`: accepts `lines` (non-empty list of strings, where `""` represents a blank line). For each line it calls `Keyboard().InsertText(line)` when non-empty and presses `Enter` between lines (not after the last line, avoiding accidental form submission; callers wanting a trailing newline can include a trailing `""`). It returns the line count and never echoes the typed text.
+- `download`: accepts `selector`, optional `file` (plain filename inside the lane's `out/` directory), and optional `ms` timeout. It clicks the selector inside `ExpectDownload`, checks `Download.Failure()`, resolves the destination through `SafeOutFile` (using `file` if supplied, or a sanitized basename of `SuggestedFilename()` falling back to `download.bin`), saves the file, sets mode `0600`, deletes Playwright's temporary download copy, and returns `filename` (suggested filename), `saved` (basename in `out/`), `path` (full path in `out/`), and `bytes` without ever returning file contents.
+
+`internal/lane/lane_e2e_test.go` is updated to remove `download`, `upload`, and `typelines` from the "removed actions are gone" assertion (keeping `netdump` and `labels` refused) and to add end-to-end browser tests for each new action and its security boundaries. `skills/auth-refresh/references/workflow.md` is updated to list the three actions.
+
+No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go`. This spec is a draft awaiting independent spec review and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
+
+### Background
+
+**Harm statement:** Maintaining the legacy JS driver alongside the Go lane forces one host to keep two separate browser driver stacks for workflows that need file uploads, rich-editor multi-line typing, or downloads. That split duplicates maintenance and prevents retiring the JS driver. It does not heal on its own. The simplest alternative without adding these actions would be keeping the old JS driver running for Outlook and GitHub App workflows. Adding these three actions to the Go lane beats that alternative because the Go lane already provides the other twelve actions, enforces `SafeOutFile` containment, socket permissions, and pinned browser verification, and only needs a small set of Playwright calls that `playwright-go v0.6201.1` already exposes.
+
+Current repository state observed on `main`:
+- `internal/lane/lane.go:15-29`: `Command` has no `Files`, `Chooser`, or `Lines` fields.
+- `internal/lane/lane.go:102-111`: `SafeOutFile(out, name, fallback)` enforces that `name` is a plain basename inside `out` (rejecting path separators, `.`, and `..`).
+- `internal/lane/server.go:325-334`: `startBrowser()` creates `BrowserNewContextOptions` without explicitly setting `AcceptDownloads` (Playwright defaults it to `true`).
+- `internal/lane/server.go:464-556`: `server.act` handles `goto`, `click`, `clicktext`, `fill`, `fillcred`, `select`, `acceptnext`, `wait`, `waiturl`, `text`, `textfull`, `html`, `controls`, `shot`, `state`, `press`, `whoami`, `quit`.
+- `internal/lane/lane_e2e_test.go:195-201`: `"removed actions are gone"` currently asserts that `"download"`, `"upload"`, `"netdump"`, `"labels"`, and `"typelines"` all return `unknown action`.
+- `go.mod:5`: pins `github.com/mxschmitt/playwright-go v0.6201.1`, which exposes `Locator.SetInputFiles`, `Page.ExpectFileChooser`, `FileChooser.SetFiles`, `Keyboard.InsertText`, `Keyboard.Press`, `Page.ExpectDownload`, and `Download` (`SuggestedFilename`, `Failure`, `SaveAs`, `Delete`).
+- `skills/auth-refresh/references/workflow.md:76-79`: documents the supported driver actions.
+
+## Scope
+
+In scope:
+- Add `Files []string` (`json:"files,omitempty"`), `Chooser bool` (`json:"chooser,omitempty"`), and `Lines []string` (`json:"lines,omitempty"`) to `Command` in `internal/lane/lane.go`.
+- Implement `upload`, `typelines`, and `download` in `internal/lane/server.go`, explicitly setting `AcceptDownloads: playwright.Bool(true)` in `startBrowser()`.
+- Validate `upload` file paths (non-empty list, every path absolute, exists on disk, not a directory).
+- Save `download` files strictly inside `s.paths.Out` via `SafeOutFile`, enforce `0600` file permissions, delete Playwright's temporary download file after saving, and never return file contents.
+- Update `internal/lane/lane_e2e_test.go` (`removed actions are gone` keeps `netdump` and `labels`; add end-to-end tests for `upload` direct + chooser + bad paths, `typelines` with blank line, and `download` with mode `0600`, no content leak, and path-traversal refusal).
+- Add unit tests in `internal/lane/lane_test.go` for upload path validation and download filename sanitization.
+- Document `upload`, `typelines`, and `download` in `skills/auth-refresh/references/workflow.md`.
+
+Out of scope:
+- Re-introducing `netdump` or `labels` (they stay removed).
+- Uploading directories or relative paths.
+- Returning downloaded file contents in JSON responses (downloads can contain secrets such as GitHub App private keys).
+- Migrating external host workflow scripts off the old JS driver (handled on the host after this release).
+
+## Design
+
+### Command schema (`internal/lane/lane.go`)
+
+Extend `Command` with:
+- `Files []string` (`json:"files,omitempty"`) for `upload`.
+- `Chooser bool` (`json:"chooser,omitempty"`) for `upload`.
+- `Lines []string` (`json:"lines,omitempty"`) for `typelines`.
+
+### `upload` action (`internal/lane/server.go`)
+
+Add `validateUploadFiles(files []string) ([]string, error)`:
+- Reject empty `files` (`files must not be empty`).
+- For each path `p`:
+  - Require `p != ""` and `filepath.IsAbs(p)`; reject relative paths.
+  - Run `st, err := os.Stat(p)`; fail if missing or unreadable, and fail if `st.IsDir()`.
+  - Keep `filepath.Clean(p)`.
+
+In `server.act` (`case "upload"`):
+- Validate `c.Files` with `validateUploadFiles` before touching the page.
+- Require `c.Selector != ""`.
+- Resolve the selector locator (using the lane's selector locator helper; compatible with #17's ambiguity guard if present, or `first()` on `main`).
+- If `c.Chooser` is false: call `loc.SetInputFiles(paths, playwright.LocatorSetInputFilesOptions{Timeout: ms(c.MS, actionTimeout)})`.
+- If `c.Chooser` is true: call `fc, err := p.ExpectFileChooser(func() error { return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)}) }, playwright.PageExpectFileChooserOptions{Timeout: ms(c.MS, actionTimeout)})`, then `fc.SetFiles(paths)`.
+- On success, set `out["files"] = len(paths)`. Never include file contents in `out` or errors.
+
+### `typelines` action (`internal/lane/server.go`)
+
+In `server.act` (`case "typelines"`):
+- Reject `len(c.Lines) == 0` (`lines must not be empty`).
+- Iterate `i, line := range c.Lines`:
+  - If `line != ""`, call `p.Keyboard().InsertText(line)`; return immediately on error.
+  - If `i < len(c.Lines)-1`, call `p.Keyboard().Press("Enter")`; return immediately on error. (Pressing Enter between lines rather than after the last line avoids submitting single-line forms; a caller that wants a trailing newline passes a trailing `""` element.)
+- On success, set `out["lines"] = len(c.Lines)`. Never echo `c.Lines` back in `out`.
+
+### `download` action (`internal/lane/server.go`)
+
+In `startBrowser()` (`internal/lane/server.go:325-327`), set `AcceptDownloads: playwright.Bool(true)` explicitly on `BrowserNewContextOptions`.
+
+Add `safeDownloadName(suggested string) string`:
+- If `suggested` is empty, return `"download.bin"`.
+- Extract `base := filepath.Base(strings.ReplaceAll(suggested, "\\", "/"))`.
+- If `base == ""` or `base == "."` or `base == ".."` or `base == "/"`, return `"download.bin"`.
+- Return `base`.
+
+In `server.act` (`case "download"`):
+- Require `c.Selector != ""`.
+- If `c.File != ""`, validate it up front with `SafeOutFile(s.paths.Out, c.File, "")` before clicking so a path-traversal `file` fails closed without triggering a click or download.
+- Resolve the selector locator.
+- Call `dl, err := p.ExpectDownload(func() error { return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)}) }, playwright.PageExpectDownloadOptions{Timeout: ms(c.MS, 30000)})`.
+- Always clean up Playwright's temporary download copy via `defer func() { _ = dl.Delete() }()` so secret downloads do not linger in the browser's temp directory.
+- Check `if err := dl.Failure(); err != nil { return fmt.Errorf("downloading file: %w", err) }`.
+- Resolve destination `f`: if `c.File != ""`, use the pre-validated path; otherwise call `SafeOutFile(s.paths.Out, safeDownloadName(dl.SuggestedFilename()), "download.bin")`.
+- Call `dl.SaveAs(f)`. On error, remove any partial file at `f` (`_ = os.Remove(f)`) and return the error.
+- Enforce `os.Chmod(f, 0o600)` (returning an error and removing `f` if `Chmod` fails, because downloads may be private keys).
+- Stat `f` for `size`.
+- Set `out["filename"] = dl.SuggestedFilename()`, `out["saved"] = filepath.Base(f)`, `out["path"] = f`, and `out["bytes"] = size`. Never include file contents in `out`.
+
+### Failure, concurrency, and compatibility behavior
+
+- **Concurrent requests:** `upload`, `typelines`, and `download` run under `s.mu` (`internal/lane/server.go:428-430`), preventing interleaved keyboard input or competing file-chooser/download listeners.
+- **Partial failure:** If `upload` fails path validation or `download` fails `SafeOutFile` validation, no click happens. If `SaveAs` or `Chmod` fails on `download`, the partial file in `out/` is removed and `defer dl.Delete()` removes Playwright's temp copy. If `typelines` fails mid-sequence, it stops immediately and returns the error.
+- **Retry / replay:** Calling `download` again with the same `file` overwrites the file in `out/` with `0600` permissions. Calling `upload` again replaces the input's file list. `typelines` appends at the current focus position, matching keyboard behavior.
+- **Upgrade / rollback:** Purely additive actions on the driver socket. Existing callers and saved `sessions.json` files are unaffected.
+
+### Release path
+
+This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/server.go`) and skill documentation (`skills/auth-refresh/references/workflow.md`). Merging to `main` runs `.github/workflows/ci.yml` (`verify` and `browser-e2e`), then `version` and `.github/workflows/release.yml` to publish signed release archives and pin `auth-refresh.lock.json` and plugin manifests.
+
+## Acceptance Criteria
+
+- [ ] AC-01: `upload` attaches one or more existing absolute files to a matched `<input type="file">` (and via `filechooser` when `chooser: true`), returns the file count without file contents, and rejects empty `files`, relative paths, missing files, and directories without clicking.
+- [ ] AC-02: `typelines` inserts each line into the focused element with `Enter` between lines (preserving blank lines for `""` entries), returns `lines` count without echoing the text, and rejects an empty `lines` slice.
+- [ ] AC-03: `download` triggers a download via the matched selector, saves it inside the lane's `out/` directory with mode `0600`, removes Playwright's temporary copy, returns `filename`, `saved`, `path`, and `bytes` without file contents, and rejects path-traversal values in `file` without clicking.
+- [ ] AC-04: `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
+
+## Test Plan
+
+| Criterion | Proof |
+| --- | --- |
+| AC-01 | Unit tests in `internal/lane/lane_test.go` (`TMPDIR=/tmp go test ./internal/lane/...`) cover `validateUploadFiles` (empty, relative, missing, directory, valid absolute file); E2E subtest in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) tests direct `upload`, `chooser: true` upload on a hidden input triggered by a button, and bad-path refusal, verifying the page observes the uploaded filename and reply omits file contents. |
+| AC-02 | E2E subtest in `internal/lane/lane_e2e_test.go` focuses a `<textarea>`, sends `typelines` with `["first", "", "third"]`, asserts the textarea value equals `"first\n\nthird"` and reply contains `"lines": 3` without echoing `"first"` or `"third"`, and asserts empty `lines` fails. |
+| AC-03 | Unit tests in `internal/lane/lane_test.go` cover `safeDownloadName` (normal, path-traversal, empty, backslash); E2E subtest in `internal/lane/lane_e2e_test.go` downloads a secret-shaped file from the fake IdP (`Content-Disposition: attachment; filename="app-key.pem"`), verifies saved file content on disk inside `out/`, mode `0600`, response fields (`filename`, `saved`, `path`, `bytes`), absence of file contents in response, and refusal of `file: "../../escape.pem"`. |
+| AC-04 | E2E subtest `"removed actions are gone"` in `internal/lane/lane_e2e_test.go` verifies `netdump` and `labels` return `unknown action`; inspect `skills/auth-refresh/references/workflow.md` driver actions list and run `python3 -m unittest discover -s scripts -p 'test_*.py'`. |
+
+## Tasks
+
+None yet; written once the document is planned.
+
+## Open Questions
+
+None.
+
+## Review Log
+
+| Date | Review | Kind | Commit | Model | Isolation | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+
+## Sources
+
+- [michielvha/auth-refresh#18](https://github.com/michielvha/auth-refresh/issues/18): Motivation (retiring the legacy JS driver for Outlook and GitHub App workflows), action shapes, and `SafeOutFile` / no-secret-echo requirements.

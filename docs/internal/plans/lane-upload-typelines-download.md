@@ -1,6 +1,7 @@
 ---
-status: planned
-status_description: "Accepted by owner at R-2 (39fa66a); ready for task breakdown."
+status: in-progress
+status_description: "Claimed on feat/lane-upload-typelines-download; implementing tasks T1 to T3."
+branch: feat/lane-upload-typelines-download
 issue: https://github.com/michielvha/auth-refresh/issues/18
 goal: "The Go browser lane supports upload, typelines, and download actions safely so remaining workflows can retire the old JS driver."
 covers:

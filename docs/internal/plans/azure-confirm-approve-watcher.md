@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "Clean R-2 spec review at 39fa66a; awaiting owner acceptance."
+status: planned
+status_description: "Accepted by owner at R-2 (39fa66a); ready for task breakdown."
 issue: https://github.com/michielvha/auth-refresh/issues/15
 goal: "Azure CLI device-code login completes automatically after an Okta MFA tap on both Microsoft confirmation page variants."
 covers:
@@ -113,6 +113,7 @@ None.
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 3 should-fix findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
+| 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
 
 ### R-1
 

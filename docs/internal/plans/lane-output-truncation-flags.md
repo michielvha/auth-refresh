@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "Clean R-2 spec review at 39fa66a; awaiting owner acceptance."
+status: planned
+status_description: "Accepted by owner at R-2 (39fa66a); ready for task breakdown."
 issue: https://github.com/michielvha/auth-refresh/issues/16
 goal: "Lane text, html, and controls actions report truncation explicitly with truncated: true and full length whenever they cut output."
 covers:
@@ -123,6 +123,7 @@ None.
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 1 should-fix and 2 nit findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
+| 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
 
 ### R-1
 

@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Drafted for independent spec review; not yet reviewed or accepted."
+status_description: "Revised after R-1; awaiting scoped R-2 spec review."
 issue: https://github.com/michielvha/auth-refresh/issues/18
 goal: "The Go browser lane supports upload, typelines, and download actions safely so remaining workflows can retire the old JS driver."
 covers:
@@ -32,7 +32,7 @@ No checks have been run yet for this change. Validation is planned through unit 
 
 ### Background
 
-**Harm statement:** Maintaining the legacy JS driver alongside the Go lane forces one host to keep two separate browser driver stacks for workflows that need file uploads, rich-editor multi-line typing, or downloads. That split duplicates maintenance and prevents retiring the JS driver. It does not heal on its own. The simplest alternative without adding these actions would be keeping the old JS driver running for Outlook and GitHub App workflows. Adding these three actions to the Go lane beats that alternative because the Go lane already provides the other twelve actions, enforces `SafeOutFile` containment, socket permissions, and pinned browser verification, and only needs a small set of Playwright calls that `playwright-go v0.6201.1` already exposes.
+**Harm statement:** Maintaining the legacy JS driver alongside the Go lane forces one host to keep two separate browser driver stacks for workflows that need file uploads, rich-editor multi-line typing, or downloads. That split duplicates maintenance and prevents retiring the JS driver. It does not heal on its own. The simplest alternative without adding these actions would be keeping the old JS driver running for Outlook and GitHub App workflows. Adding these three actions to the Go lane beats that alternative because the Go lane already provides the existing 18 actions, enforces `SafeOutFile` containment, socket permissions, and pinned browser verification, and only needs a small set of Playwright calls that `playwright-go v0.6201.1` already exposes.
 
 Current repository state observed on `main`:
 - `internal/lane/lane.go:15-29`: `Command` has no `Files`, `Chooser`, or `Lines` fields.
@@ -105,18 +105,21 @@ Add `safeDownloadName(suggested string) string`:
 - If `base == ""` or `base == "."` or `base == ".."` or `base == "/"`, return `"download.bin"`.
 - Return `base`.
 
+Factor the post-download persistence and cleanup into a small helper `saveDownload(dl downloadHandle, outDir, requestedFile string, out map[string]any) error` using a minimal internal `downloadHandle` interface (`SuggestedFilename() string`, `Failure() error`, `SaveAs(string) error`, `Delete() error`) satisfied by `playwright.Download`, so unit tests can assert `Delete()` runs on both success and failure.
+
 In `server.act` (`case "download"`):
 - Require `c.Selector != ""`.
 - If `c.File != ""`, validate it up front with `SafeOutFile(s.paths.Out, c.File, "")` before clicking so a path-traversal `file` fails closed without triggering a click or download.
 - Resolve the selector locator.
 - Call `dl, err := p.ExpectDownload(func() error { return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)}) }, playwright.PageExpectDownloadOptions{Timeout: ms(c.MS, 30000)})`.
-- Always clean up Playwright's temporary download copy via `defer func() { _ = dl.Delete() }()` so secret downloads do not linger in the browser's temp directory.
-- Check `if err := dl.Failure(); err != nil { return fmt.Errorf("downloading file: %w", err) }`.
-- Resolve destination `f`: if `c.File != ""`, use the pre-validated path; otherwise call `SafeOutFile(s.paths.Out, safeDownloadName(dl.SuggestedFilename()), "download.bin")`.
-- Call `dl.SaveAs(f)`. On error, remove any partial file at `f` (`_ = os.Remove(f)`) and return the error.
-- Enforce `os.Chmod(f, 0o600)` (returning an error and removing `f` if `Chmod` fails, because downloads may be private keys).
-- Stat `f` for `size`.
-- Set `out["filename"] = dl.SuggestedFilename()`, `out["saved"] = filepath.Base(f)`, `out["path"] = f`, and `out["bytes"] = size`. Never include file contents in `out`.
+- Delegate to `saveDownload(dl, s.paths.Out, c.File, out)`:
+  - Always clean up Playwright's temporary download copy via `defer func() { _ = dl.Delete() }()` so secret downloads do not linger in the browser's temp directory.
+  - Check `if err := dl.Failure(); err != nil { return fmt.Errorf("downloading file: %w", err) }`.
+  - Resolve destination `f`: if `requestedFile != ""`, call `SafeOutFile(outDir, requestedFile, "")`; otherwise call `SafeOutFile(outDir, safeDownloadName(dl.SuggestedFilename()), "download.bin")`.
+  - Call `dl.SaveAs(f)`. On error, remove any partial file at `f` (`_ = os.Remove(f)`) and return the error.
+  - Enforce `os.Chmod(f, 0o600)` (returning an error and removing `f` if `Chmod` fails, because downloads may be private keys).
+  - Stat `f` for `size`.
+  - Set `out["filename"] = dl.SuggestedFilename()`, `out["saved"] = filepath.Base(f)`, `out["path"] = f`, and `out["bytes"] = size`. Never include file contents in `out`.
 
 ### Failure, concurrency, and compatibility behavior
 
@@ -140,9 +143,9 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 
 | Criterion | Proof |
 | --- | --- |
-| AC-01 | Unit tests in `internal/lane/lane_test.go` (`TMPDIR=/tmp go test ./internal/lane/...`) cover `validateUploadFiles` (empty, relative, missing, directory, valid absolute file); E2E subtest in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) tests direct `upload`, `chooser: true` upload on a hidden input triggered by a button, and bad-path refusal, verifying the page observes the uploaded filename and reply omits file contents. |
+| AC-01 | Unit tests in `internal/lane/lane_test.go` (`TMPDIR=/tmp go test ./internal/lane/...`) cover `validateUploadFiles` (empty, relative, missing, directory, valid absolute files); E2E subtest in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) tests direct single-file and multi-file `upload` on `<input type="file" multiple>`, `chooser: true` upload on a hidden input triggered by a button with a click counter, and invalid-path refusal under `chooser: true` asserting zero clicks, verifying the page observes all uploaded filenames, returned `files` equals the uploaded count, and the reply omits file contents. |
 | AC-02 | E2E subtest in `internal/lane/lane_e2e_test.go` focuses a `<textarea>`, sends `typelines` with `["first", "", "third"]`, asserts the textarea value equals `"first\n\nthird"` and reply contains `"lines": 3` without echoing `"first"` or `"third"`, and asserts empty `lines` fails. |
-| AC-03 | Unit tests in `internal/lane/lane_test.go` cover `safeDownloadName` (normal, path-traversal, empty, backslash); E2E subtest in `internal/lane/lane_e2e_test.go` downloads a secret-shaped file from the fake IdP (`Content-Disposition: attachment; filename="app-key.pem"`), verifies saved file content on disk inside `out/`, mode `0600`, response fields (`filename`, `saved`, `path`, `bytes`), absence of file contents in response, and refusal of `file: "../../escape.pem"`. |
+| AC-03 | Unit tests in `internal/lane/lane_test.go` cover `safeDownloadName` (normal, path-traversal, empty, backslash) and `saveDownload` with a fake `downloadHandle` proving `Delete()` runs on both success and `SaveAs`/`Failure` error; E2E subtest in `internal/lane/lane_e2e_test.go` downloads a secret-shaped file from the fake IdP (`Content-Disposition: attachment; filename="app-key.pem"`), verifies saved file content on disk inside `out/`, mode `0600`, response fields (`filename`, `saved`, `path`, `bytes`), absence of file contents in response, and refusal of `file: "../../escape.pem"` with `idp.count("/download")` unchanged. |
 | AC-04 | E2E subtest `"removed actions are gone"` in `internal/lane/lane_e2e_test.go` verifies `netdump` and `labels` return `unknown action`; inspect `skills/auth-refresh/references/workflow.md` driver actions list and run `python3 -m unittest discover -s scripts -p 'test_*.py'`. |
 
 ## Tasks
@@ -157,6 +160,30 @@ None.
 
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 2 should-fix and 1 nit findings (0 blocking); revising before acceptance |
+
+### R-1
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan (AC-03), Acceptance Criteria (AC-03)
+EVIDENCE: `docs/internal/plans/lane-upload-typelines-download.md:136` requires `download` to remove Playwright's temporary copy and reject path-traversal values in `file` without clicking, while the `AC-03` Test Plan row (`docs/internal/plans/lane-upload-typelines-download.md:145`) only verifies the saved file in `out/`, mode `0600`, response fields, absence of file contents, and refusal of `file: "../../escape.pem"`. Neither `dl.Delete()` nor zero download requests on bad `file` is checked, so an implementation that skips temporary-copy deletion or clicks before validating `file` passes the Test Plan.
+PROPOSAL: Add a proof for temporary-copy cleanup (such as a unit test on a `saveDownload` helper with a fake download handle asserting `Delete()` runs on success and error) and assert in the E2E subtest that the fake IdP download hit count stays unchanged when `file: "../../escape.pem"` is refused.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan (AC-01), Acceptance Criteria (AC-01)
+EVIDENCE: `docs/internal/plans/lane-upload-typelines-download.md:134` requires `upload` to attach one or more existing absolute files, return the file count without file contents, and reject invalid `files` without clicking, while the `AC-01` Test Plan row (`docs/internal/plans/lane-upload-typelines-download.md:143`) checks only a single valid absolute file and bad-path refusal without verifying the returned `files` count, multi-file attachment, or that no click occurred on a `chooser: true` bad-path call.
+PROPOSAL: Extend the `AC-01` Test Plan row to assert the returned `files` count, cover attaching multiple files, and verify with a page click counter that `chooser: true` with an invalid path fails without clicking.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: nit
+WHERE: Context (Background)
+EVIDENCE: `docs/internal/plans/lane-upload-typelines-download.md:35` says "the Go lane already provides the other twelve actions", whereas `internal/lane/server.go:467-554` implements 18 actions (all 18 are listed at `docs/internal/plans/lane-upload-typelines-download.md:41`) and `skills/auth-refresh/references/workflow.md:76-79` lists 16 actions.
+PROPOSAL: Replace "the other twelve actions" with "the other 18 actions" or "the existing actions" to match `internal/lane/server.go:467-554`.
 
 ## Sources
 

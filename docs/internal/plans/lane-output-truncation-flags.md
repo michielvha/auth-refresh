@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Drafted for independent spec review; not yet reviewed or accepted."
+status_description: "Revised after R-1; awaiting scoped R-2 spec review."
 issue: https://github.com/michielvha/auth-refresh/issues/16
 goal: "Lane text, html, and controls actions report truncation explicitly with truncated: true and full length whenever they cut output."
 covers:
@@ -97,7 +97,7 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
 
 - [ ] AC-01: When page text exceeds 3000 bytes, `text` returns output capped within 3000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when page text is 3000 bytes or shorter, `truncated` and `len` are absent.
 - [ ] AC-02: When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
-- [ ] AC-03: When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, `truncated` is absent from entries and top-level output.
+- [ ] AC-03: When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output.
 - [ ] AC-04: A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
 - [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
 
@@ -106,8 +106,8 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
 | Criterion | Proof |
 | --- | --- |
 | AC-01, AC-02 | Unit tests in `internal/lane/lane_test.go` (`TMPDIR=/tmp go test ./internal/lane/...`) verify `truncateUTF8` on short, exact-limit, over-limit ASCII, and over-limit multi-byte UTF-8 strings; E2E subtests in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) verify `text` (>3000 bytes and <=3000 bytes) and `html` (>6000 bytes and <=6000 bytes). |
-| AC-03, AC-04 | E2E subtest in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) loads a page with a short button, a button/input with >70-character text, and a password input filled with >70 characters, asserting per-entry and top-level `truncated`/`len` on the long non-secret control, absence on the short control and password input, and absence of the password text. |
-| AC-05 | Inspect `skills/auth-refresh/references/workflow.md` driver action documentation for `truncated`, `textfull`, and narrower `html` selector guidance; run `python3 -m unittest discover -s scripts -p 'test_*.py'` to verify workflow script tests still pass. |
+| AC-03, AC-04 | E2E subtests in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) run two separate page checks: (1) a page with only short non-password controls (`<= 70` chars) and a password input filled with `> 70` characters, asserting top-level `truncated` is absent, no entry has `truncated` or `len`, the password entry shows `(filled)`, and the password value is absent; and (2) a page with a `> 70`-character non-password control and a short control, asserting per-entry `truncated: true` and `len` on the long control, absence of `truncated` and `len` on the short control, and top-level `truncated: true`. |
+| AC-05 | Inspect `skills/auth-refresh/references/workflow.md` driver action documentation for `truncated`, `len`, `textfull`, and narrower `html` selector guidance; run `python3 -m unittest discover -s scripts -p 'test_*.py'` to verify workflow script tests still pass. |
 
 ## Tasks
 
@@ -121,6 +121,30 @@ None.
 
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 1 should-fix and 2 nit findings (0 blocking); revising before acceptance |
+
+### R-1
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan
+EVIDENCE: docs/internal/plans/lane-output-truncation-flags.md:109 loads one page with a short button, a button/input with >70-character text, and a password input filled with >70 characters. Because the long non-password control sets top-level `truncated: true` on that page, the test cannot verify that top-level `truncated` is absent when no returned control exceeds 70 characters (AC-03, line 100) or that a >70-character password input does not trigger top-level `truncated: true` (AC-04, line 101).
+PROPOSAL: Split the `AC-03, AC-04` proof into two checks: one page with only short non-password controls and a password input filled with >70 characters (asserting top-level `truncated` is absent and no entry has `truncated` or `len`), and one page that also has a >70-character non-password control (asserting per-entry `truncated: true` and `len`, plus top-level `truncated: true`).
+
+FINDING: F-02
+KIND: factual
+SEVERITY: nit
+WHERE: Acceptance Criteria
+EVIDENCE: docs/internal/plans/lane-output-truncation-flags.md:100 (`AC-03`) states that when no returned control exceeds 70 characters, "`truncated` is absent from entries and top-level output", omitting `len` on entries even though `Context` (`Owner summary`, line 28) and `Design` (line 77) require omitting both `truncated` and `len`.
+PROPOSAL: Update `AC-03` to state that both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output when no returned control exceeds 70 characters.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: nit
+WHERE: Test Plan
+EVIDENCE: docs/internal/plans/lane-output-truncation-flags.md:110 (`AC-05` row) checks `skills/auth-refresh/references/workflow.md` for "`truncated`, `textfull`, and narrower `html` selector guidance", omitting `len`, which `AC-05` (line 102) also requires.
+PROPOSAL: Add `len` to the `AC-05` inspection list in the Test Plan row so the check covers every field `AC-05` requires.
 
 ## Sources
 

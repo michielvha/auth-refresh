@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Drafted for independent spec review; not yet reviewed or accepted."
+status_description: "Revised after R-1; awaiting scoped R-2 spec review."
 issue: https://github.com/michielvha/auth-refresh/issues/15
 goal: "Azure CLI device-code login completes automatically after an Okta MFA tap on both Microsoft confirmation page variants."
 covers:
@@ -70,14 +70,16 @@ Out of scope:
 ### Tests
 
 1. **`internal/lane/lane_e2e_test.go`:**
-   - Add `/confirm-approve` to `idpPages` with `<h1>Approve sign-in on another device</h1><input type="submit" value="Approve" onclick="fetch('/approved')"><input type="button" value="This wasn't me" onclick="fetch('/rejected')">` (or a form/link navigation to `/appverify` on Approve and `/rejected` on `This wasn't me` so the click outcome is observable both via `idp.count(...)` and page URL/text).
+   - Update `/confirm` in `idpPages` so clicking `#idSIButton9` navigates deterministically to `/appverify` (for example `<input type="submit" id="idSIButton9" value="Continue" onclick="location.href='/appverify'">`), and add `/appverify` and `/rejected` pages to `idpPages`.
+   - Add `/confirm-approve` to `idpPages` with `<h1>Approve sign-in on another device</h1><input type="submit" value="Approve" onclick="location.href='/appverify'"><input type="button" value="This wasn't me" onclick="location.href='/rejected'">`. Using deterministic page navigation paired with `waiturl` instead of an unawaited `fetch()` avoids a timing race after `Click()` returns.
    - Add `{"/confirm-approve", false, false}` to the passive status/whoami table at lines 227-239.
-   - Add a subtest in `TestLaneEndToEnd` that navigates to `/confirm` and `/confirm-approve`, verifies the `text` response matches the respective watcher pattern, clicks the corresponding selector (`#idSIButton9` or `input[value="Approve"]`), and asserts that the approve action fired (hit count incremented / landed on `/appverify`) and the reject endpoint hit count stayed 0.
+   - Add a subtest in `TestLaneEndToEnd` that navigates to `/confirm` and `/confirm-approve`, verifies the `text` response matches the respective watcher pattern, clicks the corresponding selector (`#idSIButton9` or `input[value="Approve"]`), waits for `/appverify` with `waiturl`, and asserts that `/appverify` hit count incremented for each variant while `/rejected` hit count stayed `0`.
 2. **`scripts/test_workflow.py`:**
    - Extract the confirmation watcher bash snippet from `skills/auth-refresh/references/workflow.md` (locating the fenced bash block containing `clicked confirm`), substitute a test lane name for `<lane>`, and run it with a stub `auth-refresh` executable on `PATH` and `sleep` replaced by a no-op stub:
-     - Case 1: stub returns `{"ok":true,"text":"Are you trying to sign in to Microsoft Azure CLI?"}` on poll 2 -> verifies the stub received `click` with `#idSIButton9` and output includes `clicked confirm`.
-     - Case 2: stub returns `{"ok":true,"text":"Approve sign-in on another device"}` on poll 2 -> verifies the stub received `click` with `input[value="Approve"]`, never received `This wasn't me`, and output includes `clicked confirm`.
-     - Case 3: stub returns a failed click on poll 1 and succeeds on poll 2 -> verifies the watcher retries and succeeds on poll 2.
+     - Case 1 (legacy confirm): poll 1 returns non-matching text (`{"ok":true,"text":"Signing in..."}`) with no click; poll 2 returns `{"ok":true,"text":"Are you trying to sign in to Microsoft Azure CLI?"}` -> verifies the stub received one `click` with `#idSIButton9` and output includes `clicked confirm`.
+     - Case 2 (Approve sign-in): poll 1 returns non-matching text (`{"ok":true,"text":"Signing in..."}`) with no click; poll 2 returns `{"ok":true,"text":"Approve sign-in on another device"}` -> verifies the stub received one `click` with `input[value="Approve"]`, never received `This wasn't me`, and output includes `clicked confirm`.
+     - Case 3 (click retry): poll 1 returns Approve text and fails the `click` command (exit 1); poll 2 returns Approve text and succeeds on `click` (exit 0) -> verifies the watcher retries and outputs `clicked confirm` on poll 2.
+     - Case 4 (non-matching page): every poll returns non-matching text (`{"ok":true,"text":"Signing in..."}`) -> verifies zero `click` calls and no `clicked confirm` output across all 60 iterations.
 
 ### Release path
 
@@ -94,8 +96,8 @@ This change affects the `auth-refresh` plugin files (`skills/auth-refresh/refere
 | Criterion | Proof |
 | --- | --- |
 | AC-01 | Inspect `skills/auth-refresh/references/workflow.md` after-tap table, watcher block, and `type azure` page list; verify both variants and the reject warning are present and `scripts/test_workflow.py` extracts the watcher block without error. |
-| AC-02 | `python3 -m unittest discover -s scripts -p 'test_*.py'` executes the watcher snippet extracted from `skills/auth-refresh/references/workflow.md` against stubbed responses for legacy confirm, Approve sign-in, and click-retry cases and passes. |
-| AC-03 | `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/` exercises `/confirm-approve` in both the passive status/whoami loop and the confirm-click subtest, asserting approve hit count is 1 and reject hit count is 0. |
+| AC-02 | `python3 -m unittest discover -s scripts -p 'test_*.py'` executes the watcher snippet extracted from `skills/auth-refresh/references/workflow.md` against stubbed responses for legacy confirm (non-matching poll 1, matching poll 2), Approve sign-in (non-matching poll 1, matching poll 2), click-retry, and all-non-matching (zero clicks, no `clicked confirm`) cases and passes. |
+| AC-03 | `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/` exercises `/confirm` and `/confirm-approve` in the passive status/whoami loop and confirm-click subtest, waiting for `/appverify` via `waiturl` and asserting `/appverify` hit count incremented for both variants while `/rejected` hit count stayed `0`. |
 
 ## Tasks
 
@@ -109,6 +111,30 @@ None.
 
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 3 should-fix findings (0 blocking); revising before acceptance |
+
+### R-1
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Tests, Scope
+EVIDENCE: internal/lane/lane_e2e_test.go:58 defines /confirm as `<h1>Are you trying to sign in to Microsoft Azure CLI?</h1><input type="submit" id="idSIButton9" value="Continue">` with no form or onclick handler. Design > Tests item 1 specifies adding /confirm-approve to idpPages without updating /confirm, then specifies a subtest that navigates to both /confirm and /confirm-approve, clicks #idSIButton9 or input[value="Approve"], and asserts that the approve action fired (hit count incremented or landed on /appverify).
+PROPOSAL: Update Design > Tests item 1 to either add an observable approve handler or form navigation to /confirm as well, or state explicitly that /confirm only verifies text matching and a successful #idSIButton9 click while /confirm-approve asserts approve and reject hit counts.
+
+FINDING: F-02
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Design > Tests
+EVIDENCE: Design > Tests item 1 suggests `<input type="submit" value="Approve" onclick="fetch('/approved')">` on /confirm-approve and asserting `idp.count(...)` after clicking. internal/lane/server.go:471-472 implements click via Playwright Click(), which resolves before an asynchronous fetch() reaches fakeIdP, creating a race in browser-e2e.
+PROPOSAL: Specify a deterministic completion mechanism in Design > Tests item 1, such as form or location.href navigation to /appverify paired with waiturl (and a /appverify entry in idpPages), instead of an unawaited fetch('/approved').
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope, Design > Tests, Test Plan
+EVIDENCE: Scope promises a scripts/test_workflow.py test covering "both page variants and a non-matching page", but Design > Tests item 2 and the AC-02 row of Test Plan define only legacy confirm (poll 2), Approve sign-in (poll 2), and click-retry cases, without specifying what poll 1 returns or asserting that a non-matching page never triggers a click. A broken watcher that clicks unconditionally could pass Cases 1 and 2.
+PROPOSAL: Add an explicit non-matching page case to Design > Tests item 2 and the AC-02 row of Test Plan verifying zero click calls and no "clicked confirm" output, and state that poll 1 in Cases 1 and 2 returns non-matching text with no click.
 
 ## Sources
 

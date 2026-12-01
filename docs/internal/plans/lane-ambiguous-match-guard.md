@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Drafted for independent spec review; has open question Q1 on clicktext exact-match default."
+status_description: "Revised after R-1; awaiting scoped R-2 spec review and owner answer to Q1."
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
 covers:
@@ -74,7 +74,7 @@ Replace `first()` with a helper `resolveLocator(loc playwright.Locator, index *i
 2. If `index == nil`:
    - Call `n, err := loc.Count()`. If `err != nil`, return `nil, fmt.Errorf("counting matches: %w", err)`.
    - If `n > 1`:
-     - Collect up to 5 short sample descriptions (`sampleMatches(loc, n, 5)`), evaluating a small JS helper on each of the first `min(n, 5)` matched elements: for `<input type="password">` use `tag/type/name/id` with `(filled)` if non-empty (never `el.value`); for other elements use trimmed `(el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 60)`, falling back to `tag#id` or `tag[name=...]` or `tag`.
+     - Collect up to 5 short sample descriptions via a single non-waiting `loc.EvaluateAll` JS call that slices `els.slice(0, 5)` in the browser (avoiding Playwright's 30s default per-element `Evaluate` wait under `s.mu` if an element disappears between `Count()` and sampling). For `<input type="password">` use `tag/type/name/id` with `(filled)` if non-empty (never `el.value`); for other elements use trimmed `(el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 60)`, falling back to `tag#id` or `tag[name=...]` or `tag`. If `EvaluateAll` returns an error (for example during a navigation), fall back to an empty `samples` slice so ambiguity still fails fast and closed.
      - Set `out["matches"] = n` and `out["samples"] = samples`.
      - Return `nil, fmt.Errorf("ambiguous match: %d elements matched (pass index 0..%d or narrow selector): %s", n, n-1, strings.Join(samples, " | "))`.
    - If `n <= 1`:
@@ -114,8 +114,8 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 
 | Criterion | Proof |
 | --- | --- |
-| AC-01, AC-02 | Unit test in `internal/lane/lane_test.go` verifies `Command` JSON round-trip for `index: 0`, omitted `index`, and `exact: true/false`; E2E subtests in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) test a selector matching two buttons and two inputs (failing without `index` with `matches: 2` and `samples`, succeeding with `index: 0` and `index: 1`, and failing on `index: -1`). |
-| AC-03 | E2E subtest in `internal/lane/lane_e2e_test.go` loads a page with two buttons whose labels share a substring (e.g. `Save` and `Save and continue`), verifying `exact: false` without `index` fails with `matches: 2` and clicks neither button, `exact: true` clicks only `Save`, and the default behavior matches the owner's Q1 choice. |
+| AC-01, AC-02 | Unit test in `internal/lane/lane_test.go` verifies `Command` JSON round-trip for `index: 0`, omitted `index`, and `exact: true/false`; E2E subtests in `internal/lane/lane_e2e_test.go` (`AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`) test ambiguity refusal without `index` (asserting `matches` and `samples`, and no page mutation) across all five selector actions (`click`, `fill`, valid-lane `fillcred`, `select`, and `html`), disambiguation via `index: 0` and `index: 1`, negative `index: -1` refusal, and a `> 5` element match (for example 7 matching buttons) asserting `matches: 7` and `len(samples) == 5`. |
+| AC-03 | E2E subtest in `internal/lane/lane_e2e_test.go` loads a page with two buttons whose labels share a substring (for example `Save` and `Save and continue`), verifying `exact: false` without `index` fails with `matches: 2` and clicks neither button, `exact: false` with `index: 1` clicks only `Save and continue`, `exact: true` clicks only `Save`, and the default behavior matches the owner's Q1 choice. |
 | AC-04 | E2E subtest in `internal/lane/lane_e2e_test.go` fills a password input, triggers an ambiguous selector matching two password inputs, and asserts `samples` does not contain the password and contains `(filled)`; existing `cross-lane credentials are refused` subtest continues to pass with `LANE MISMATCH`. |
 | AC-05 | Inspect `skills/auth-refresh/references/workflow.md` driver action notes for `index`, `exact`, and ambiguous-match errors; run `python3 -m unittest discover -s scripts -p 'test_*.py'`. |
 
@@ -140,6 +140,23 @@ None yet; written once the document is planned.
 
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 2 should-fix findings (0 blocking); revising before acceptance |
+
+### R-1
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan
+EVIDENCE: docs/internal/plans/lane-ambiguous-match-guard.md:107-109 requires ambiguity refusal across click, fill, fillcred (valid lane/field), select, and html with up to 5 samples (AC-01) and requires clicktext with index to click Nth(index) (AC-02, AC-03). The Test Plan rows at lines 117-118 only cover a selector matching two buttons and two inputs, omitting select, html, valid-lane fillcred, clicktext with index, and a >5 match case for the 5-sample cap.
+PROPOSAL: Expand the AC-01, AC-02 and AC-03 Test Plan rows to cover select, html, valid-lane fillcred, clicktext with index, and a >5 element match asserting len(samples) == 5 so a partial implementation cannot pass the proof.
+
+FINDING: F-02
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Design
+EVIDENCE: docs/internal/plans/lane-ambiguous-match-guard.md:77 specifies collecting samples by evaluating JS on each of the first min(n, 5) matched elements without specifying EvaluateAll, a timeout, or error handling. In github.com/mxschmitt/playwright-go v0.6201.1, Locator.Evaluate defaults to a 30000ms timeout (LocatorEvaluateOptions.Timeout), so if the DOM removes a matched element between loc.Count() and loc.Nth(i).Evaluate(), sequential evaluation can block under s.mu for 30s per missing element (up to 150s) or mask the ambiguity error.
+PROPOSAL: Use a single non-waiting loc.EvaluateAll call that slices the first 5 elements in JavaScript, or bound per-element Evaluate with a short timeout and fall back to partial samples on error so ambiguity still fails fast and closed.
 
 ## Sources
 

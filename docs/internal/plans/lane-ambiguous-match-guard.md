@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Revised after R-1; awaiting scoped R-2 spec review and owner answer to Q1."
+status_description: "Clean R-2 spec review at 39fa66a; awaiting owner answer to Q1 and acceptance."
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
 covers:
@@ -25,7 +25,7 @@ This feature adds an optional `index` field (zero-based integer) to `Command` an
 
 `clicktext` also gains an optional boolean `exact` field passed to Playwright's `GetByText`. One open question (Q1) asks whether `exact` should default to `true` (safer against accidental substring clicks, breaking for callers that rely on substring matching without `"exact": false`) or `false` (backwards compatible, relying on the multi-match guard alone when multiple elements share a substring).
 
-No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering ambiguous `clicktext`, exact vs substring `clicktext`, ambiguous selector actions with and without `index`, negative `index`, and password sample masking. This spec is a draft awaiting independent spec review, an owner answer to Q1, and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
+No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering ambiguous `clicktext`, exact vs substring `clicktext`, ambiguous selector actions with and without `index`, negative `index`, and password sample masking. Independent spec review R-2 at `39fa66a` returned no findings (model identity unattested); this spec is awaiting an owner answer to Q1 (which will be folded into the spec and re-reviewed) and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
 
 ### Background
 
@@ -141,6 +141,7 @@ None yet; written once the document is planned.
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 2 should-fix findings (0 blocking); revising before acceptance |
+| 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 
 ### R-1
 
@@ -157,6 +158,10 @@ SEVERITY: should-fix
 WHERE: Design
 EVIDENCE: docs/internal/plans/lane-ambiguous-match-guard.md:77 specifies collecting samples by evaluating JS on each of the first min(n, 5) matched elements without specifying EvaluateAll, a timeout, or error handling. In github.com/mxschmitt/playwright-go v0.6201.1, Locator.Evaluate defaults to a 30000ms timeout (LocatorEvaluateOptions.Timeout), so if the DOM removes a matched element between loc.Count() and loc.Nth(i).Evaluate(), sequential evaluation can block under s.mu for 30s per missing element (up to 150s) or mask the ambiguity error.
 PROPOSAL: Use a single non-waiting loc.EvaluateAll call that slices the first 5 elements in JavaScript, or bound per-element Evaluate with a short timeout and fall back to partial samples on error so ambiguity still fails fast and closed.
+
+### R-2
+
+NO FINDINGS
 
 ## Sources
 

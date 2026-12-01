@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Revised after R-1; awaiting scoped R-2 spec review."
+status_description: "Clean R-2 spec review at 39fa66a; awaiting owner acceptance."
 issue: https://github.com/michielvha/auth-refresh/issues/15
 goal: "Azure CLI device-code login completes automatically after an Okta MFA tap on both Microsoft confirmation page variants."
 covers:
@@ -23,7 +23,7 @@ This feature updates the workflow instructions and background watcher snippet in
 
 No Go runtime code in `internal/lane` or `cmd/auth-refresh` matches Microsoft confirmation pages, so the binary itself is unchanged. Cutting a new release tag happens automatically via CI on merge to `main`, and bumping the `auth-refresh` pin in `michielvha/vh-adlc` plus running a live `start az` with an owner Okta MFA tap are out of scope for this repository's PR and remain separate post-merge steps.
 
-No checks have been executed yet for this change; validation is planned through `python3 -m unittest discover -s scripts -p 'test_*.py'` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`. This spec is a draft awaiting independent spec review and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, releasing, and cross-repository pin updates remain separate approvals.
+No checks have been executed yet for this change; validation is planned through `python3 -m unittest discover -s scripts -p 'test_*.py'` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`. Independent spec review R-2 at `39fa66a` returned no findings (model identity unattested); this spec is awaiting owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, releasing, and cross-repository pin updates remain separate approvals.
 
 ### Background
 
@@ -112,6 +112,7 @@ None.
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 3 should-fix findings (0 blocking); revising before acceptance |
+| 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 
 ### R-1
 
@@ -135,6 +136,10 @@ SEVERITY: should-fix
 WHERE: Scope, Design > Tests, Test Plan
 EVIDENCE: Scope promises a scripts/test_workflow.py test covering "both page variants and a non-matching page", but Design > Tests item 2 and the AC-02 row of Test Plan define only legacy confirm (poll 2), Approve sign-in (poll 2), and click-retry cases, without specifying what poll 1 returns or asserting that a non-matching page never triggers a click. A broken watcher that clicks unconditionally could pass Cases 1 and 2.
 PROPOSAL: Add an explicit non-matching page case to Design > Tests item 2 and the AC-02 row of Test Plan verifying zero click calls and no "clicked confirm" output, and state that poll 1 in Cases 1 and 2 returns non-matching text with no click.
+
+### R-2
+
+NO FINDINGS
 
 ## Sources
 

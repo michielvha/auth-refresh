@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "Revised after R-1; awaiting scoped R-2 spec review."
+status_description: "Clean R-2 spec review at 39fa66a; awaiting owner acceptance."
 issue: https://github.com/michielvha/auth-refresh/issues/16
 goal: "Lane text, html, and controls actions report truncation explicitly with truncated: true and full length whenever they cut output."
 covers:
@@ -27,7 +27,7 @@ This feature keeps the existing output caps so normal responses stay compact, an
 
 When output fits within the limit, `truncated` and `len` are omitted so existing untruncated responses keep their exact shape. `skills/auth-refresh/references/workflow.md` is updated to document the flag and direct agents to use `textfull` or a narrower `html` selector when `truncated: true` appears.
 
-No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering inputs both below and above each action's limit plus password masking. This spec is a draft awaiting independent spec review and owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
+No checks have been run yet for this change. Validation is planned through unit tests in `internal/lane/lane_test.go` and real-browser end-to-end tests in `internal/lane/lane_e2e_test.go` covering inputs both below and above each action's limit plus password masking. Independent spec review R-2 at `39fa66a` returned no findings (model identity unattested); this spec is awaiting owner acceptance. Acceptance authorizes task breakdown and implementation on a feature branch; shipping, merging, and releasing remain separate approvals.
 
 ### Background
 
@@ -122,6 +122,7 @@ None.
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 1 should-fix and 2 nit findings (0 blocking); revising before acceptance |
+| 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 
 ### R-1
 
@@ -145,6 +146,10 @@ SEVERITY: nit
 WHERE: Test Plan
 EVIDENCE: docs/internal/plans/lane-output-truncation-flags.md:110 (`AC-05` row) checks `skills/auth-refresh/references/workflow.md` for "`truncated`, `textfull`, and narrower `html` selector guidance", omitting `len`, which `AC-05` (line 102) also requires.
 PROPOSAL: Add `len` to the `AC-05` inspection list in the Test Plan row so the check covers every field `AC-05` requires.
+
+### R-2
+
+NO FINDINGS
 
 ## Sources
 

@@ -106,9 +106,13 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 ## Acceptance Criteria
 
 - [ ] AC-01: When a selector matches more than one element and `index` is omitted, `click`, `fill`, `fillcred` (for a valid lane/field), `select`, and `html` fail without acting on the page and return `matches` equal to the match count and `samples` containing up to 5 element summaries.
+      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestCommandIndexExactJSON` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [ ] AC-02: When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
+      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestCommandIndexExactJSON` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [ ] AC-03: `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
+      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestCommandIndexExactJSON` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [ ] AC-04: When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
+      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
 - [x] AC-05: `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
       Evidence: inspected `skills/auth-refresh/references/workflow.md:77-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (8 tests OK).
 
@@ -142,6 +146,7 @@ None.
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-3 | spec | `edf3232` | unknown | procedural | clean (0 blocking, 0 should-fix, 1 unapplied nit) |
 | 2026-12-02 | R-3 | spec | `edf3232` | n/a | n/a | accepted by owner |
+| 2026-12-02 | R-4 | implementation | `8028564` | unknown | procedural | AC-05 met; AC-01 to AC-04 not verified locally (Linux browser-e2e pending) |
 
 ### R-1
 
@@ -171,6 +176,28 @@ SEVERITY: nit
 WHERE: Design (Failure, concurrency, and compatibility behavior)
 EVIDENCE: This revision folded Q1 so clicktext defaults to exact: true (docs/internal/plans/lane-ambiguous-match-guard.md:26, 50, 66, 86, 109), changing the default from Playwright's substring match (exact: false) to exact whole-text matching. docs/internal/plans/lane-ambiguous-match-guard.md:99 still states that adding optional index and exact fields is additive and only notes the .First() breaking change, without noting that callers passing partial text to clicktext without "exact": false will stop matching. Line 98 also lists retrying with "exact": true even though exact: true is now the default.
 PROPOSAL: Note in Upgrade / rollback that changing clicktext to default exact: true breaks existing callers relying on substring matching until they pass "exact": false, and note in Partial failure / retry that exact: true is already the default when exact is omitted.
+
+### R-4
+
+CRITERION: AC-01 When a selector matches more than one element and `index` is omitted, `click`, `fill`, `fillcred` (for a valid lane/field), `select`, and `html` fail without acting on the page and return `matches` equal to the match count and `samples` containing up to 5 element summaries.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...`, `8028564b0282126d9ff38bd688136f423918f821`, unit tests passed (`TestCommandIndexExactJSON` 4/4) and `go vet ./...` plus `golangci-lint run` passed with 0 issues, but `TestLaneEndToEnd` was skipped because playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js` missing). Browser execution of the ambiguity checks in `internal/lane/lane_e2e_test.go:277-365` was not observed.
+
+CRITERION: AC-02 When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...`, `8028564b0282126d9ff38bd688136f423918f821`, `TestCommandIndexExactJSON` passed for omitted `index` and `index: 0`, but `TestLaneEndToEnd` was skipped because playwright driver 1.62.1 is not installed locally. Browser execution of `index: 0`, `index: 1`, and negative `index: -1` in `internal/lane/lane_e2e_test.go:303-351` was not observed.
+
+CRITERION: AC-03 `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...`, `8028564b0282126d9ff38bd688136f423918f821`, `TestCommandIndexExactJSON` passed for `exact: true`, `exact: false`, and omitted `exact`, but `TestLaneEndToEnd` was skipped because playwright driver 1.62.1 is not installed locally. Browser execution of the `clicktext` exact and substring subtests in `internal/lane/lane_e2e_test.go:328-350` was not observed.
+
+CRITERION: AC-04 When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...`, `8028564b0282126d9ff38bd688136f423918f821`, code inspection of `internal/lane/server.go:612-647` shows password masking and pre-resolution lane validation, but `TestLaneEndToEnd` was skipped because playwright driver 1.62.1 is not installed locally. Browser execution of password sample masking (`internal/lane/lane_e2e_test.go:352-363`) and cross-lane `fillcred` refusal (`internal/lane/lane_e2e_test.go:183-188`) was not observed.
+
+CRITERION: AC-05 `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
+VERDICT: met
+EVIDENCE: Inspected `skills/auth-refresh/references/workflow.md:76-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'`, `8028564b0282126d9ff38bd688136f423918f821`, workflow documentation states `clicktext {text,exact}`, default `"exact": true`, `"exact": false` for substring matching, zero-based `"index"`, and ambiguous-match refusal returning `matches` and up to 5 `samples`, and all 8 Python script tests passed. No limitations.
 
 ## Sources
 

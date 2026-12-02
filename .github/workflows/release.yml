@@ -10,7 +10,7 @@ jobs:
   release:
     permissions:
       contents: write
-    uses: vhco-pro/go-release-workflow/.github/workflows/go-release.yml@2e134a610004bc2dd58a253a162146ec7aac0ddb # v0.1.2
+    uses: vhco-pro/go-release-workflow/.github/workflows/go-release.yml@2ce75803cdfb73dcadc734d5ce28dac2248c58ea # v0.1.3
     secrets:
       pgp-private-key: ${{ secrets.PGP_PRIVATE_KEY }}
 

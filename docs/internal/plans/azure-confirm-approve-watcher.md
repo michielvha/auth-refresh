@@ -1,6 +1,6 @@
 ---
-status: in-progress
-status_description: "Claimed on fix/azure-confirm-approve-watcher; implementing tasks T1 to T3."
+status: complete
+status_description: "All criteria met in R-4 (7dbd442) including Linux browser-e2e CI run 46803623335; PR #27 ready for merge."
 branch: fix/azure-confirm-approve-watcher
 issue: https://github.com/michielvha/auth-refresh/issues/15
 goal: "Azure CLI device-code login completes automatically after an Okta MFA tap on both Microsoft confirmation page variants."
@@ -92,8 +92,8 @@ This change affects the `auth-refresh` plugin files (`skills/auth-refresh/refere
       Evidence: inspected `skills/auth-refresh/references/workflow.md:156,169-179,228-229` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (9 tests OK, watcher block extracted cleanly).
 - [x] AC-02: Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
       Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'`, working tree before T2 commit, Ran 9 tests OK including `test_confirm_watcher_handles_both_variants_retry_and_non_matching` (legacy confirm, Approve sign-in, click retry, and all-non-matching cases).
-- [ ] AC-03: In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
-      Evidence: R-3 (`9560758`): not verified locally on macOS arm64 (Playwright driver 1.62.1 / Linux amd64 browser runtime not installed; awaits Linux `browser-e2e` CI verification).
+- [x] AC-03: In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
+      Evidence: GitHub Actions `browser-e2e` run `46803623335` job `143196020075` (`7dbd442`), `TestLaneEndToEnd/status_and_whoami_leave_/confirm-approve_untouched` and `TestLaneEndToEnd/azure_confirm_watcher_variants_click_confirm_and_never_reject` (`legacy_confirm` and `approve_sign-in`) passed on Linux amd64 Chromium; confirmed in R-4.
 
 ## Test Plan
 
@@ -124,6 +124,7 @@ None.
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
 | 2026-12-01 | R-3 | implementation | `9560758` | unknown | procedural | AC-01, AC-02 met; AC-03 not verified locally (Linux browser-e2e pending) |
+| 2026-12-02 | R-4 | implementation | `7dbd442` | unknown | procedural | all criteria met (AC-01, AC-02 local; AC-03 verified via Linux browser-e2e CI run 46803623335) |
 
 ### R-1
 
@@ -165,6 +166,20 @@ EVIDENCE: Ran `python3 -m unittest discover -s scripts -p 'test_*.py' -v` and in
 CRITERION: AC-03 In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
 VERDICT: not verified
 EVIDENCE: Inspected `internal/lane/lane_e2e_test.go:58-61,239,280-313` and ran `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, `9560758ada51535212b38cc86fc550306782451e`, unit tests and `go vet` passed and the E2E subtests exist and compile, but `TestLaneEndToEnd` failed at `lane_e2e_test.go:138` because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js missing`) so headless Chromium execution was not observed.
+
+### R-4
+
+CRITERION: AC-01 `skills/auth-refresh/references/workflow.md` documents both "Are you trying to sign in to Microsoft Azure CLI?" (`#idSIButton9`) and "Approve sign-in on another device" (`input[value="Approve"]`, never `This wasn't me`) in the after-tap table, the background confirmation watcher, and the `type azure` page list.
+VERDICT: met
+EVIDENCE: Inspected `skills/auth-refresh/references/workflow.md:156,169-179,228-229` and ran `python3 -m unittest discover -s scripts -p 'test_*.py' -v`, `7dbd442b83ad3a002a9097944067bef359b20c5a`, all three locations document both confirmation variants with `#idSIButton9` and `input[value="Approve"]` plus the warning never to click "This wasn't me" and 9 of 9 tests passed with the watcher block extracted cleanly, no limitations.
+
+CRITERION: AC-02 Executing the documented confirmation watcher snippet from `skills/auth-refresh/references/workflow.md` clicks `#idSIButton9` on the legacy confirm text, clicks `input[value="Approve"]` on "Approve sign-in on another device", never clicks `This wasn't me`, and retries if a click fails before breaking on success.
+VERDICT: met
+EVIDENCE: Ran `python3 -m unittest discover -s scripts -p 'test_*.py' -v` and inspected `scripts/test_workflow.py:29-129`, `7dbd442b83ad3a002a9097944067bef359b20c5a`, 9 of 9 tests passed including `test_confirm_watcher_handles_both_variants_retry_and_non_matching` covering legacy confirm, Approve sign-in, click failure retry, and 60 non-matching polls against the extracted `workflow.md` snippet, uses a stubbed `auth-refresh` CLI and no-op `sleep`.
+
+CRITERION: AC-03 In a real headless Chromium lane against the local fake IdP, the `/confirm-approve` page is left untouched by passive `status`/`whoami`, and clicking `input[value="Approve"]` triggers the approve outcome while the `This wasn't me` button is never triggered.
+VERDICT: met
+EVIDENCE: Inspected `internal/lane/lane_e2e_test.go:58-61,239,280-313`, ran `TMPDIR=/tmp go test -count=1 ./...` and `go vet ./...`, and verified GitHub Actions run `46803623335` job `143196020075` (`browser-e2e`) via `gh run view`, `7dbd442b83ad3a002a9097944067bef359b20c5a`, `headSha` matches the exact commit and `AUTH_REFRESH_E2E=1 go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/` passed on Linux amd64 with Chromium 151.0.7922.34 including `TestLaneEndToEnd/status_and_whoami_leave_/confirm-approve_untouched` and `TestLaneEndToEnd/azure_confirm_watcher_variants_click_confirm_and_never_reject` (`legacy_confirm` and `approve_sign-in`), executed on Linux CI rather than locally on macOS arm64.
 
 ## Sources
 

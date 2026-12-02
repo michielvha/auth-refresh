@@ -1,6 +1,6 @@
 ---
-status: in-progress
-status_description: "Claimed on feat/lane-upload-typelines-download; implementing tasks T1 to T3."
+status: complete
+status_description: "All criteria met in R-4 (5203b32) including Linux browser-e2e CI run 46803624380; PR #30 ready for merge."
 branch: feat/lane-upload-typelines-download
 issue: https://github.com/michielvha/auth-refresh/issues/18
 goal: "The Go browser lane supports upload, typelines, and download actions safely so remaining workflows can retire the old JS driver."
@@ -135,14 +135,14 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 
 ## Acceptance Criteria
 
-- [ ] AC-01: `upload` attaches one or more existing absolute files to a matched `<input type="file">` (and via `filechooser` when `chooser: true`), returns the file count without file contents, and rejects empty `files`, relative paths, missing files, and directories without clicking.
-      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`TestValidateUploadFiles` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
-- [ ] AC-02: `typelines` inserts each line into the focused element with `Enter` between lines (preserving blank lines for `""` entries), returns `lines` count without echoing the text, and rejects an empty `lines` slice.
-      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
-- [ ] AC-03: `download` triggers a download via the matched selector, saves it inside the lane's `out/` directory with mode `0600`, removes Playwright's temporary copy, returns `filename`, `saved`, `path`, and `bytes` without file contents, and rejects path-traversal values in `file` without clicking.
-      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`TestSafeDownloadName` and `TestSaveDownload` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
-- [ ] AC-04: `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
-      Evidence: R-3 (`2572771`): not verified locally on macOS arm64 (`workflow.md` and Python tests passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
+- [x] AC-01: `upload` attaches one or more existing absolute files to a matched `<input type="file">` (and via `filechooser` when `chooser: true`), returns the file count without file contents, and rejects empty `files`, relative paths, missing files, and directories without clicking.
+      Evidence: `TestValidateUploadFiles` locally and GitHub Actions `browser-e2e` run `46803624380` job `143196023568` (`5203b32`), `TestLaneEndToEnd/upload,_typelines,_and_download_actions_work_safely` passed; confirmed in R-4.
+- [x] AC-02: `typelines` inserts each line into the focused element with `Enter` between lines (preserving blank lines for `""` entries), returns `lines` count without echoing the text, and rejects an empty `lines` slice.
+      Evidence: GitHub Actions `browser-e2e` run `46803624380` job `143196023568` (`5203b32`), `TestLaneEndToEnd/upload,_typelines,_and_download_actions_work_safely` passed; confirmed in R-4.
+- [x] AC-03: `download` triggers a download via the matched selector, saves it inside the lane's `out/` directory with mode `0600`, removes Playwright's temporary copy, returns `filename`, `saved`, `path`, and `bytes` without file contents, and rejects path-traversal values in `file` without clicking.
+      Evidence: `TestSafeDownloadName` and `TestSaveDownload` locally and GitHub Actions `browser-e2e` run `46803624380` job `143196023568` (`5203b32`), `TestLaneEndToEnd/upload,_typelines,_and_download_actions_work_safely` passed; confirmed in R-4.
+- [x] AC-04: `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
+      Evidence: `workflow.md:76-80` inspection, 8/8 Python workflow tests locally, and GitHub Actions `browser-e2e` run `46803624380` job `143196023568` (`5203b32`), `TestLaneEndToEnd/removed_actions_are_gone` passed; confirmed in R-4.
 
 ## Test Plan
 
@@ -174,6 +174,7 @@ None.
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
 | 2026-12-01 | R-3 | implementation | `2572771` | unknown | procedural | AC-01 to AC-04 not verified locally (unit/script tests passed; Linux browser-e2e pending) |
+| 2026-12-02 | R-4 | implementation | `5203b32` | unknown | procedural | all criteria met (verified locally + Linux browser-e2e CI run 46803624380) |
 
 ### R-1
 
@@ -219,6 +220,24 @@ EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `AUTH_REFRES
 CRITERION: AC-04 `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
 VERDICT: not verified
 EVIDENCE: `python3 -m unittest discover -s scripts -p 'test_*.py'`, inspection of `skills/auth-refresh/references/workflow.md:76-80` and `internal/lane/server.go:468-563`, and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, commit `2572771a583fa69dbd241faa2f6a064656bfca77`, `workflow.md` lists `typelines`, `upload`, and `download` and all 8 Python script tests passed, `TestLaneEndToEnd` subtest `"removed actions are gone"` was not observed because Playwright driver 1.62.1 is not installed locally (`/Users/michielvh/Library/Caches/ms-playwright-go/1.62.1/package/cli.js` missing).
+
+### R-4
+
+CRITERION: AC-01 `upload` attaches one or more existing absolute files to a matched `<input type="file">` (and via `filechooser` when `chooser: true`), returns the file count without file contents, and rejects empty `files`, relative paths, missing files, and directories without clicking.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `gh run view --job 143196023568 --repo michielvha/auth-refresh --log` (run `46803624380`, `AUTH_REFRESH_E2E=1 go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`), commit `5203b32100af9b0bd62d8e6cdc9a129c42d020df`, `TestValidateUploadFiles` passed locally and `TestLaneEndToEnd/upload,_typelines,_and_download_actions_work_safely` passed on Linux CI (0.45s) verifying direct single-file and multi-file upload, `chooser: true` upload on a hidden input, returned `files` count without file contents, and zero clicks on invalid-path refusal; none.
+
+CRITERION: AC-02 `typelines` inserts each line into the focused element with `Enter` between lines (preserving blank lines for `""` entries), returns `lines` count without echoing the text, and rejects an empty `lines` slice.
+VERDICT: met
+EVIDENCE: `gh run view --job 143196023568 --repo michielvha/auth-refresh --log` (run `46803624380`, `AUTH_REFRESH_E2E=1 go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`), commit `5203b32100af9b0bd62d8e6cdc9a129c42d020df`, `TestLaneEndToEnd/upload,_typelines,_and_download_actions_work_safely` passed on Linux CI (0.45s) verifying `["first", "", "third"]` produced `"first\n\nthird"` in the focused `<textarea>`, returned `"lines": 3` without echoing text, and rejected an empty `lines` slice; none.
+
+CRITERION: AC-03 `download` triggers a download via the matched selector, saves it inside the lane's `out/` directory with mode `0600`, removes Playwright's temporary copy, returns `filename`, `saved`, `path`, and `bytes` without file contents, and rejects path-traversal values in `file` without clicking.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `gh run view --job 143196023568 --repo michielvha/auth-refresh --log` (run `46803624380`, `AUTH_REFRESH_E2E=1 go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`), commit `5203b32100af9b0bd62d8e6cdc9a129c42d020df`, `TestSafeDownloadName` and `TestSaveDownload` passed locally (verifying filename sanitization, `0600` mode, `Delete()` on success and error, partial-file removal, and no content leak) and `TestLaneEndToEnd/upload,_typelines,_and_download_actions_work_safely` passed on Linux CI (0.45s) verifying live download into `out/` with mode `0600`, `filename`/`saved`/`path`/`bytes` without file contents, and refusal of `file: "../../escape.pem"` with unchanged `/download` hit count; none.
+
+CRITERION: AC-04 `netdump` and `labels` remain rejected as `unknown action`, and `skills/auth-refresh/references/workflow.md` lists `upload`, `typelines`, and `download`.
+VERDICT: met
+EVIDENCE: `gh run view --job 143196023568 --repo michielvha/auth-refresh --log` (run `46803624380`), `python3 -m unittest discover -s scripts -p 'test_*.py' -v`, and inspection of `skills/auth-refresh/references/workflow.md:76-80`, commit `5203b32100af9b0bd62d8e6cdc9a129c42d020df`, `TestLaneEndToEnd/removed_actions_are_gone` passed on Linux CI verifying `netdump` and `labels` return `unknown action`, all 8 Python script tests passed locally, and `workflow.md` lists `typelines`, `upload`, and `download`; none.
 
 ## Sources
 

@@ -60,7 +60,8 @@ var idpPages = map[string]string{
 	// Reading the body text throws, as a hostile or broken page can.
 	"/unreadable": `<p>secret</p><script>Object.defineProperty(document.body,'innerText',{get(){throw new Error('no text for you')}})</script>`,
 	// The button starts a 5s busy loop shortly after the click returns.
-	"/busy": `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/busy":      `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/ambiguous": `<div id="clicked">none</div><button class="save" onclick="document.getElementById('clicked').textContent='save'">Save</button><button class="save" onclick="document.getElementById('clicked').textContent='save-continue'">Save and continue</button><input class="dup-in" name="a"><input class="dup-in" name="b"><input class="dup-pw" id="pw1" type="password" name="pw1"><input class="dup-pw" id="pw2" type="password" name="pw2"><select class="dup-sel" name="s1"><option value="1">One</option></select><select class="dup-sel" name="s2"><option value="2">Two</option></select><div class="dup-html">first-html</div><div class="dup-html">second-html</div><button class="many">M1</button><button class="many">M2</button><button class="many">M3</button><button class="many">M4</button><button class="many">M5</button><button class="many">M6</button><button class="many">M7</button>`,
 }
 
 func newFakeIdP() *fakeIdP {
@@ -272,6 +273,95 @@ func TestLaneEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ambiguous selector and clicktext actions fail closed unless disambiguated", func(t *testing.T) {
+		intPtr := func(v int) *int { return &v }
+		boolPtr := func(v bool) *bool { return &v }
+
+		send(Command{Action: "goto", URL: idp.URL + "/ambiguous"})
+
+		// All five selector actions refuse ambiguity without index.
+		if r := send(Command{Action: "click", Selector: ".save"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous click must fail with matches=2: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "none" {
+			t.Fatalf("ambiguous click mutated page: %+v", c)
+		}
+		if r := send(Command{Action: "fill", Selector: ".dup-in", Text: "x"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous fill must fail with matches=2: %+v", r)
+		}
+		if r := send(Command{Action: "fillcred", Selector: ".dup-in", Field: "user"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous valid-lane fillcred must fail with matches=2: %+v", r)
+		}
+		if r := send(Command{Action: "select", Selector: ".dup-sel", Value: "1"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous select must fail with matches=2: %+v", r)
+		}
+		if r := send(Command{Action: "html", Selector: ".dup-html"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous html must fail with matches=2: %+v", r)
+		}
+
+		// Negative index fails immediately without mutating.
+		if r := send(Command{Action: "click", Selector: ".save", Index: intPtr(-1)}); r.OK {
+			t.Fatalf("negative index must fail: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "none" {
+			t.Fatalf("negative index mutated page: %+v", c)
+		}
+
+		// Disambiguation with index 0 and 1 works.
+		if r := send(Command{Action: "html", Selector: ".dup-html", Index: intPtr(0)}); !r.OK || r.Extra["html"] != "first-html" {
+			t.Fatalf("html index 0: %+v", r)
+		}
+		if r := send(Command{Action: "html", Selector: ".dup-html", Index: intPtr(1)}); !r.OK || r.Extra["html"] != "second-html" {
+			t.Fatalf("html index 1: %+v", r)
+		}
+
+		// >5 matches cap samples at 5.
+		r := send(Command{Action: "click", Selector: ".many"})
+		if r.OK || r.Extra["matches"] != float64(7) {
+			t.Fatalf("7-match click: %+v", r)
+		}
+		if samples, _ := r.Extra["samples"].([]any); len(samples) != 5 {
+			t.Fatalf("samples len = %d (%+v), want 5", len(samples), samples)
+		}
+
+		// clicktext: exact:false without index fails with matches=2 and clicks neither.
+		if r := send(Command{Action: "clicktext", Text: "Save", Exact: boolPtr(false)}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("substring clicktext without index must fail with matches=2: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "none" {
+			t.Fatalf("ambiguous clicktext mutated page: %+v", c)
+		}
+
+		// clicktext: exact:false with index=1 clicks "Save and continue".
+		if r := send(Command{Action: "clicktext", Text: "Save", Exact: boolPtr(false), Index: intPtr(1)}); !r.OK {
+			t.Fatalf("substring clicktext index 1: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "save-continue" {
+			t.Fatalf("clicked = %v, want save-continue", c.Extra["html"])
+		}
+
+		// clicktext: omitted exact defaults to true and clicks only "Save".
+		if r := send(Command{Action: "clicktext", Text: "Save"}); !r.OK {
+			t.Fatalf("default exact clicktext: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "save" {
+			t.Fatalf("clicked = %v, want save", c.Extra["html"])
+		}
+
+		// Password inputs in ambiguous samples are masked as (filled) and never leak secret values.
+		if r := send(Command{Action: "fillcred", Selector: "#pw1", Field: "pass"}); !r.OK {
+			t.Fatalf("fillcred #pw1: %+v", r)
+		}
+		pwErr := send(Command{Action: "fillcred", Selector: ".dup-pw", Field: "pass"})
+		if pwErr.OK || pwErr.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous password fillcred: %+v", pwErr)
+		}
+		sampleStr := fmt.Sprint(pwErr.Extra["samples"])
+		if strings.Contains(sampleStr, "hunter2") || !strings.Contains(sampleStr, "(filled)") {
+			t.Fatalf("password sample leaked or not masked: %s", sampleStr)
+		}
+	})
 
 	t.Run("status answers while an action holds the page", func(t *testing.T) {
 		send(Command{Action: "goto", URL: idp.URL + "/password"})

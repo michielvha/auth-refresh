@@ -150,3 +150,47 @@ func TestShortErrDropsTheNpxBanner(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestCommandIndexExactJSON(t *testing.T) {
+	zero := 0
+	yes, no := true, false
+	tests := []struct {
+		name      string
+		raw       string
+		wantIndex *int
+		wantExact *bool
+	}{
+		{"omitted", `{"action":"clicktext","text":"Save"}`, nil, nil},
+		{"index zero", `{"action":"click","selector":"button","index":0}`, &zero, nil},
+		{"exact true", `{"action":"clicktext","text":"Save","exact":true}`, nil, &yes},
+		{"exact false", `{"action":"clicktext","text":"Save","exact":false}`, nil, &no},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c Command
+			if err := json.Unmarshal([]byte(tt.raw), &c); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if (c.Index == nil) != (tt.wantIndex == nil) || (c.Index != nil && *c.Index != *tt.wantIndex) {
+				t.Fatalf("Index = %v, want %v", c.Index, tt.wantIndex)
+			}
+			if (c.Exact == nil) != (tt.wantExact == nil) || (c.Exact != nil && *c.Exact != *tt.wantExact) {
+				t.Fatalf("Exact = %v, want %v", c.Exact, tt.wantExact)
+			}
+			b, err := json.Marshal(c)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			var round Command
+			if err := json.Unmarshal(b, &round); err != nil {
+				t.Fatalf("round-trip unmarshal: %v", err)
+			}
+			if (round.Index == nil) != (tt.wantIndex == nil) || (round.Index != nil && *round.Index != *tt.wantIndex) {
+				t.Fatalf("round-trip Index = %v, want %v", round.Index, tt.wantIndex)
+			}
+			if (round.Exact == nil) != (tt.wantExact == nil) || (round.Exact != nil && *round.Exact != *tt.wantExact) {
+				t.Fatalf("round-trip Exact = %v, want %v", round.Exact, tt.wantExact)
+			}
+		})
+	}
+}

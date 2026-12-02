@@ -60,7 +60,10 @@ var idpPages = map[string]string{
 	// Reading the body text throws, as a hostile or broken page can.
 	"/unreadable": `<p>secret</p><script>Object.defineProperty(document.body,'innerText',{get(){throw new Error('no text for you')}})</script>`,
 	// The button starts a 5s busy loop shortly after the click returns.
-	"/busy": `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/busy":          `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/upload":        `<input id="direct" type="file" multiple onchange="document.getElementById('names').textContent=Array.from(this.files).map(f=>f.name).join(',')"><input id="hidden" type="file" style="display:none" onchange="document.getElementById('names').textContent='chooser:'+Array.from(this.files).map(f=>f.name).join(',')"><button id="pick" onclick="window.__clicks=(window.__clicks||0)+1;document.getElementById('clicks').textContent=String(window.__clicks);document.getElementById('hidden').click()">Pick</button><div id="clicks">0</div><div id="names"></div>`,
+	"/typelines":     `<textarea id="body"></textarea><div id="mirror"></div><script>document.getElementById('body').addEventListener('input', e => { document.getElementById('mirror').textContent = JSON.stringify(e.target.value); });</script>`,
+	"/download-page": `<a id="dl" href="/download">Download key</a>`,
 }
 
 func newFakeIdP() *fakeIdP {
@@ -76,6 +79,10 @@ func newFakeIdP() *fakeIdP {
 		case "/signin":
 			http.SetCookie(w, &http.Cookie{Name: "sid", Value: "ok", Path: "/", Expires: time.Now().Add(time.Hour)})
 			_, _ = fmt.Fprint(w, `<html><body>signed in</body></html>`)
+		case "/download":
+			w.Header().Set("Content-Type", "application/x-pem-file")
+			w.Header().Set("Content-Disposition", `attachment; filename="app-key.pem"`)
+			_, _ = fmt.Fprint(w, "-----BEGIN PRIVATE KEY-----\nSECRET-KEY-BODY\n-----END PRIVATE KEY-----\n")
 		case "/api/v1/users/me":
 			w.Header().Set("Content-Type", "application/json")
 			if c, err := r.Cookie("sid"); err == nil && c.Value == "ok" {
@@ -193,10 +200,102 @@ func TestLaneEndToEnd(t *testing.T) {
 	})
 
 	t.Run("removed actions are gone", func(t *testing.T) {
-		for _, a := range []string{"download", "upload", "netdump", "labels", "typelines"} {
+		for _, a := range []string{"netdump", "labels"} {
 			if r := send(Command{Action: a}); r.OK || !strings.Contains(r.Error, "unknown action") {
 				t.Errorf("%s: %+v", a, r)
 			}
+		}
+	})
+
+	t.Run("upload, typelines, and download actions work safely", func(t *testing.T) {
+		f1 := filepath.Join(dir, "attach1.txt")
+		f2 := filepath.Join(dir, "attach2.txt")
+		if err := os.WriteFile(f1, []byte("SECRET-UPLOAD-ONE"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f2, []byte("SECRET-UPLOAD-TWO"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Direct single and multi-file upload
+		send(Command{Action: "goto", URL: idp.URL + "/upload"})
+		r := send(Command{Action: "upload", Selector: "#direct", Files: []string{f1}})
+		if !r.OK || r.Extra["files"] != float64(1) || strings.Contains(fmt.Sprint(r.Extra), "SECRET-UPLOAD") {
+			t.Fatalf("direct single upload: %+v", r)
+		}
+		if txt := send(Command{Action: "text"}); !strings.Contains(txt.String(), "attach1.txt") {
+			t.Fatalf("page did not observe attach1.txt: %+v", txt)
+		}
+
+		r = send(Command{Action: "upload", Selector: "#direct", Files: []string{f1, f2}})
+		if !r.OK || r.Extra["files"] != float64(2) || strings.Contains(fmt.Sprint(r.Extra), "SECRET-UPLOAD") {
+			t.Fatalf("direct multi upload: %+v", r)
+		}
+		if txt := send(Command{Action: "text"}); !strings.Contains(txt.String(), "attach1.txt,attach2.txt") {
+			t.Fatalf("page did not observe multi upload: %+v", txt)
+		}
+
+		// Invalid path under chooser:true fails without clicking
+		r = send(Command{Action: "upload", Selector: "#pick", Chooser: true, Files: []string{"relative.txt"}})
+		if r.OK {
+			t.Fatalf("relative upload must fail: %+v", r)
+		}
+		if clicks := send(Command{Action: "html", Selector: "#clicks"}); clicks.Extra["html"] != "0" {
+			t.Fatalf("chooser click counter = %v, want 0 after bad path", clicks.Extra["html"])
+		}
+
+		// Valid chooser:true upload on hidden input
+		r = send(Command{Action: "upload", Selector: "#pick", Chooser: true, Files: []string{f1}})
+		if !r.OK || r.Extra["files"] != float64(1) {
+			t.Fatalf("chooser upload: %+v", r)
+		}
+		if txt := send(Command{Action: "text"}); !strings.Contains(txt.String(), "chooser:attach1.txt") {
+			t.Fatalf("page did not observe chooser upload: %+v", txt)
+		}
+
+		// typelines with blank line and empty rejection
+		send(Command{Action: "goto", URL: idp.URL + "/typelines"})
+		if r := send(Command{Action: "typelines"}); r.OK {
+			t.Fatalf("empty typelines must fail: %+v", r)
+		}
+		if r := send(Command{Action: "click", Selector: "#body"}); !r.OK {
+			t.Fatalf("focus textarea: %+v", r)
+		}
+		r = send(Command{Action: "typelines", Lines: []string{"first", "", "third"}})
+		if !r.OK || r.Extra["lines"] != float64(3) || strings.Contains(fmt.Sprint(r.Extra), "first") || strings.Contains(fmt.Sprint(r.Extra), "third") {
+			t.Fatalf("typelines: %+v", r)
+		}
+		if m := send(Command{Action: "html", Selector: "#mirror"}); m.Extra["html"] != `"first\n\nthird"` {
+			t.Fatalf("textarea mirror = %v, want %q", m.Extra["html"], `"first\n\nthird"`)
+		}
+
+		// download with traversal refusal (zero hits) and valid 0600 save without content leak
+		send(Command{Action: "goto", URL: idp.URL + "/download-page"})
+		beforeDL := idp.count("/download")
+		if r := send(Command{Action: "download", Selector: "#dl", File: "../../escape.pem"}); r.OK {
+			t.Fatalf("path traversal download must fail: %+v", r)
+		}
+		if got := idp.count("/download"); got != beforeDL {
+			t.Fatalf("/download hits = %d, want %d after traversal refusal", got, beforeDL)
+		}
+		r = send(Command{Action: "download", Selector: "#dl"})
+		if !r.OK {
+			t.Fatalf("download: %+v", r)
+		}
+		if strings.Contains(fmt.Sprint(r.Extra), "SECRET-KEY-BODY") {
+			t.Fatalf("download reply leaked secret contents: %+v", r)
+		}
+		wantPath := filepath.Join(PathsFor(state, "work").Out, "app-key.pem")
+		if r.Extra["filename"] != "app-key.pem" || r.Extra["saved"] != "app-key.pem" || r.Extra["path"] != wantPath {
+			t.Fatalf("download metadata: %+v", r)
+		}
+		st, err := os.Stat(wantPath)
+		if err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("download file mode: %v %v", st, err)
+		}
+		body, err := os.ReadFile(wantPath)
+		if err != nil || !strings.Contains(string(body), "SECRET-KEY-BODY") || r.Extra["bytes"] != float64(len(body)) {
+			t.Fatalf("download file content/bytes: %q %v %+v", body, err, r)
 		}
 	})
 

@@ -150,3 +150,134 @@ func TestShortErrDropsTheNpxBanner(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestValidateUploadFiles(t *testing.T) {
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "a.txt")
+	f2 := filepath.Join(dir, "b.txt")
+	if err := os.WriteFile(f1, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f2, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateUploadFiles(nil); err == nil {
+		t.Fatal("empty files must fail")
+	}
+	if _, err := validateUploadFiles([]string{"relative.txt"}); err == nil {
+		t.Fatal("relative path must fail")
+	}
+	if _, err := validateUploadFiles([]string{filepath.Join(dir, "missing.txt")}); err == nil {
+		t.Fatal("missing file must fail")
+	}
+	if _, err := validateUploadFiles([]string{dir}); err == nil {
+		t.Fatal("directory must fail")
+	}
+	got, err := validateUploadFiles([]string{f1, f2})
+	if err != nil || len(got) != 2 || got[0] != f1 || got[1] != f2 {
+		t.Fatalf("valid files: %v %v", got, err)
+	}
+}
+
+func TestSafeDownloadName(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"app-key.pem", "app-key.pem"},
+		{"../../etc/passwd", "passwd"},
+		{`C:\temp\secret.pem`, "secret.pem"},
+		{"", "download.bin"},
+		{".", "download.bin"},
+		{"..", "download.bin"},
+		{"/", "download.bin"},
+	}
+	for _, tt := range tests {
+		if got := safeDownloadName(tt.in); got != tt.want {
+			t.Errorf("safeDownloadName(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+type fakeDownload struct {
+	suggested string
+	failErr   error
+	saveErr   error
+	data      []byte
+	deleted   bool
+}
+
+func (f *fakeDownload) SuggestedFilename() string { return f.suggested }
+func (f *fakeDownload) Failure() error            { return f.failErr }
+func (f *fakeDownload) SaveAs(path string) error {
+	if f.saveErr != nil {
+		_ = os.WriteFile(path, []byte("partial"), 0o644)
+		return f.saveErr
+	}
+	return os.WriteFile(path, f.data, 0o644)
+}
+
+func (f *fakeDownload) Delete() error {
+	f.deleted = true
+	return nil
+}
+
+func TestSaveDownload(t *testing.T) {
+	t.Run("success saves with 0600, deletes temp copy, and omits contents", func(t *testing.T) {
+		outDir := t.TempDir()
+		dl := &fakeDownload{suggested: "app-key.pem", data: []byte("TOP-SECRET-KEY")}
+		extra := map[string]any{}
+		if err := saveDownload(dl, outDir, "", extra); err != nil {
+			t.Fatalf("saveDownload: %v", err)
+		}
+		if !dl.deleted {
+			t.Fatal("Delete() must be called on success")
+		}
+		wantPath := filepath.Join(outDir, "app-key.pem")
+		st, err := os.Stat(wantPath)
+		if err != nil {
+			t.Fatalf("stat saved file: %v", err)
+		}
+		if st.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %#o, want 0600", st.Mode().Perm())
+		}
+		if extra["filename"] != "app-key.pem" || extra["saved"] != "app-key.pem" || extra["path"] != wantPath || extra["bytes"] != int64(len(dl.data)) {
+			t.Fatalf("extra = %+v", extra)
+		}
+		if strings.Contains(string(mustJSON(t, extra)), "TOP-SECRET-KEY") {
+			t.Fatalf("response leaked file contents: %+v", extra)
+		}
+	})
+
+	t.Run("failure error still deletes temp copy", func(t *testing.T) {
+		dl := &fakeDownload{suggested: "app-key.pem", failErr: errors.New("canceled")}
+		if err := saveDownload(dl, t.TempDir(), "", map[string]any{}); err == nil {
+			t.Fatal("expected error")
+		}
+		if !dl.deleted {
+			t.Fatal("Delete() must be called on Failure() error")
+		}
+	})
+
+	t.Run("SaveAs error removes partial file and deletes temp copy", func(t *testing.T) {
+		outDir := t.TempDir()
+		dl := &fakeDownload{suggested: "app-key.pem", saveErr: errors.New("disk full")}
+		if err := saveDownload(dl, outDir, "", map[string]any{}); err == nil {
+			t.Fatal("expected error")
+		}
+		if !dl.deleted {
+			t.Fatal("Delete() must be called on SaveAs error")
+		}
+		if _, err := os.Stat(filepath.Join(outDir, "app-key.pem")); !os.IsNotExist(err) {
+			t.Fatalf("partial file must be removed, got err=%v", err)
+		}
+	})
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

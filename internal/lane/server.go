@@ -324,6 +324,7 @@ func (s *server) startBrowser() error {
 	s.browser = b
 	opts := playwright.BrowserNewContextOptions{
 		IgnoreHttpsErrors: playwright.Bool(s.cfg.Browser.IgnoreHTTPSErrors),
+		AcceptDownloads:   playwright.Bool(true),
 	}
 	if s.cfg.Browser.Locale != "" {
 		opts.Locale = playwright.String(s.cfg.Browser.Locale)
@@ -547,6 +548,12 @@ func (s *server) act(c Command, out map[string]any) error {
 		return s.saveState(c, out)
 	case "press":
 		return p.Keyboard().Press(c.Key)
+	case "upload":
+		return s.upload(c, first(), out)
+	case "typelines":
+		return s.typelines(c, out)
+	case "download":
+		return s.download(c, first(), out)
 	case "whoami":
 		return s.whoami(out)
 	case "quit":
@@ -602,6 +609,145 @@ func (s *server) fillcred(c Command, loc playwright.Locator) error {
 		return err
 	}
 	return loc.Fill(v, playwright.LocatorFillOptions{Timeout: playwright.Float(actionTimeout)})
+}
+
+func validateUploadFiles(files []string) ([]string, error) {
+	if len(files) == 0 {
+		return nil, errors.New("files must not be empty")
+	}
+	clean := make([]string, 0, len(files))
+	for _, p := range files {
+		if p == "" || !filepath.IsAbs(p) {
+			return nil, fmt.Errorf("upload path %q must be an absolute path", p)
+		}
+		cp := filepath.Clean(p)
+		st, err := os.Stat(cp)
+		if err != nil {
+			return nil, fmt.Errorf("checking upload path %q: %w", cp, err)
+		}
+		if st.IsDir() {
+			return nil, fmt.Errorf("upload path %q must be a file, not a directory", cp)
+		}
+		clean = append(clean, cp)
+	}
+	return clean, nil
+}
+
+func (s *server) upload(c Command, loc playwright.Locator, out map[string]any) error {
+	paths, err := validateUploadFiles(c.Files)
+	if err != nil {
+		return err
+	}
+	if c.Selector == "" {
+		return errors.New("selector must not be empty")
+	}
+	if !c.Chooser {
+		if err := loc.SetInputFiles(paths, playwright.LocatorSetInputFilesOptions{Timeout: ms(c.MS, actionTimeout)}); err != nil {
+			return err
+		}
+		out["files"] = len(paths)
+		return nil
+	}
+	fc, err := s.page.ExpectFileChooser(func() error {
+		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
+	}, playwright.PageExpectFileChooserOptions{Timeout: ms(c.MS, actionTimeout)})
+	if err != nil {
+		return err
+	}
+	if err := fc.SetFiles(paths); err != nil {
+		return err
+	}
+	out["files"] = len(paths)
+	return nil
+}
+
+func (s *server) typelines(c Command, out map[string]any) error {
+	if len(c.Lines) == 0 {
+		return errors.New("lines must not be empty")
+	}
+	kb := s.page.Keyboard()
+	for i, line := range c.Lines {
+		if line != "" {
+			if err := kb.InsertText(line); err != nil {
+				return err
+			}
+		}
+		if i < len(c.Lines)-1 {
+			if err := kb.Press("Enter"); err != nil {
+				return err
+			}
+		}
+	}
+	out["lines"] = len(c.Lines)
+	return nil
+}
+
+type downloadHandle interface {
+	SuggestedFilename() string
+	Failure() error
+	SaveAs(path string) error
+	Delete() error
+}
+
+func safeDownloadName(suggested string) string {
+	if suggested == "" {
+		return "download.bin"
+	}
+	base := filepath.Base(strings.ReplaceAll(suggested, "\\", "/"))
+	if base == "" || base == "." || base == ".." || base == "/" {
+		return "download.bin"
+	}
+	return base
+}
+
+func saveDownload(dl downloadHandle, outDir, requestedFile string, out map[string]any) error {
+	defer func() { _ = dl.Delete() }()
+	if err := dl.Failure(); err != nil {
+		return fmt.Errorf("downloading file: %w", err)
+	}
+	name := requestedFile
+	if name == "" {
+		name = safeDownloadName(dl.SuggestedFilename())
+	}
+	f, err := SafeOutFile(outDir, name, "download.bin")
+	if err != nil {
+		return err
+	}
+	if err := dl.SaveAs(f); err != nil {
+		_ = os.Remove(f)
+		return fmt.Errorf("saving download: %w", err)
+	}
+	if err := os.Chmod(f, 0o600); err != nil {
+		_ = os.Remove(f)
+		return fmt.Errorf("setting download permissions: %w", err)
+	}
+	st, err := os.Stat(f)
+	if err != nil {
+		return fmt.Errorf("statting download: %w", err)
+	}
+	out["filename"] = dl.SuggestedFilename()
+	out["saved"] = filepath.Base(f)
+	out["path"] = f
+	out["bytes"] = st.Size()
+	return nil
+}
+
+func (s *server) download(c Command, loc playwright.Locator, out map[string]any) error {
+	if c.Selector == "" {
+		return errors.New("selector must not be empty")
+	}
+	if c.File != "" {
+		if _, err := SafeOutFile(s.paths.Out, c.File, ""); err != nil {
+			return err
+		}
+	}
+	dl, err := s.page.ExpectDownload(func() error {
+		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
+	}, playwright.PageExpectDownloadOptions{Timeout: ms(c.MS, 30000)})
+	if err != nil {
+		return err
+	}
+	return saveDownload(dl, s.paths.Out, c.File, out)
 }
 
 func (s *server) saveState(c Command, out map[string]any) error {

@@ -463,27 +463,46 @@ func ms(v int, def float64) *float64 {
 
 func (s *server) act(c Command, out map[string]any) error {
 	p := s.page
-	first := func() playwright.Locator { return p.Locator(c.Selector).First() }
+	resolve := func() (playwright.Locator, error) {
+		return resolveLocator(p.Locator(c.Selector), c.Index, out)
+	}
 	switch c.Action {
 	case "goto":
 		_, err := p.Goto(c.URL, playwright.PageGotoOptions{Timeout: ms(c.MS, 60000), WaitUntil: playwright.WaitUntilStateDomcontentloaded})
 		return err
 	case "click":
-		return first().Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
+		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
 	case "clicktext":
-		return p.GetByText(c.Text).First().Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
+		exact := c.Exact == nil || *c.Exact
+		loc, err := resolveLocator(p.GetByText(c.Text, playwright.PageGetByTextOptions{Exact: playwright.Bool(exact)}), c.Index, out)
+		if err != nil {
+			return err
+		}
+		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
 	case "fill":
-		return first().Fill(c.Text, playwright.LocatorFillOptions{Timeout: ms(c.MS, actionTimeout)})
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
+		return loc.Fill(c.Text, playwright.LocatorFillOptions{Timeout: ms(c.MS, actionTimeout)})
 	case "fillcred":
-		return s.fillcred(c, first())
+		return s.fillcred(c, out)
 	case "select":
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
 		v := playwright.SelectOptionValues{}
 		if c.Value != "" {
 			v.Values = &[]string{c.Value}
 		} else {
 			v.Labels = &[]string{c.Label}
 		}
-		sel, err := first().SelectOption(v, playwright.LocatorSelectOptionOptions{Timeout: ms(c.MS, actionTimeout)})
+		sel, err := loc.SelectOption(v, playwright.LocatorSelectOptionOptions{Timeout: ms(c.MS, actionTimeout)})
 		out["selected"] = sel
 		return err
 	case "acceptnext":
@@ -524,7 +543,11 @@ func (s *server) act(c Command, out map[string]any) error {
 		out["saved"], out["len"] = filepath.Base(f), len(t)
 		return os.WriteFile(f, []byte(t), 0o600)
 	case "html":
-		h, err := first().InnerHTML(playwright.LocatorInnerHTMLOptions{Timeout: ms(c.MS, actionTimeout)})
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
+		h, err := loc.InnerHTML(playwright.LocatorInnerHTMLOptions{Timeout: ms(c.MS, actionTimeout)})
 		if len(h) > 6000 {
 			h = h[:6000]
 		}
@@ -586,7 +609,7 @@ func (s *server) whoami(out map[string]any) error {
 }
 
 // fillcred fills a credential without it ever reaching a log, a reply or a shell.
-func (s *server) fillcred(c Command, loc playwright.Locator) error {
+func (s *server) fillcred(c Command, out map[string]any) error {
 	want := c.Section
 	if want == "" {
 		want = s.name
@@ -597,11 +620,59 @@ func (s *server) fillcred(c Command, loc playwright.Locator) error {
 	if c.Field != "user" && c.Field != "pass" {
 		return fmt.Errorf("field must be user or pass, got %q", c.Field)
 	}
+	loc, err := resolveLocator(s.page.Locator(c.Selector), c.Index, out)
+	if err != nil {
+		return err
+	}
 	v, err := creds.Lookup(s.cfg.CredsFile, want, c.Field)
 	if err != nil {
 		return err
 	}
 	return loc.Fill(v, playwright.LocatorFillOptions{Timeout: playwright.Float(actionTimeout)})
+}
+
+const sampleMatchesJS = `els => els.slice(0, 5).map(el => {
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'input' && el.type === 'password') {
+    const id = el.id ? '#' + el.id : '';
+    const name = el.name ? '[name=' + el.name + ']' : '';
+    const state = el.value ? ' (filled)' : '';
+    return tag + '[type=password]' + id + name + state;
+  }
+  const text = (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 60);
+  if (text) return text;
+  if (el.id) return tag + '#' + el.id;
+  if (el.name) return tag + '[name=' + el.name + ']';
+  return tag || 'element';
+})`
+
+func resolveLocator(loc playwright.Locator, index *int, out map[string]any) (playwright.Locator, error) {
+	if index != nil {
+		if *index < 0 {
+			return nil, fmt.Errorf("index must be >= 0, got %d", *index)
+		}
+		return loc.Nth(*index), nil
+	}
+	n, err := loc.Count()
+	if err != nil {
+		return nil, fmt.Errorf("counting matches: %w", err)
+	}
+	if n > 1 {
+		samples := []string{}
+		if v, evalErr := loc.EvaluateAll(sampleMatchesJS); evalErr == nil {
+			if list, ok := v.([]any); ok {
+				for _, item := range list {
+					if s, ok := item.(string); ok {
+						samples = append(samples, s)
+					}
+				}
+			}
+		}
+		out["matches"] = n
+		out["samples"] = samples
+		return nil, fmt.Errorf("ambiguous match: %d elements matched (pass index 0..%d or narrow selector): %s", n, n-1, strings.Join(samples, " | "))
+	}
+	return loc, nil
 }
 
 func (s *server) saveState(c Command, out map[string]any) error {

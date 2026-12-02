@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: vhco-pro/version-workflow/.github/workflows/version.yml@57e739c366b323aad0961e8c53c6a3a769c90622 # v0.1.4
+    uses: vhco-pro/version-workflow/.github/workflows/version.yml@52ec0d87bd787d83270c774dbbc2b4d0ffc35dfe # v0.1.5
     with:
       release-app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
     secrets:

@@ -1,6 +1,6 @@
 ---
-status: in-progress
-status_description: "Claimed on fix/lane-ambiguous-match-guard; implementing tasks T1 to T3."
+status: complete
+status_description: "All criteria met in R-5 (f4b6fd5) including Linux browser-e2e CI run 46803623064; PR #29 ready for merge."
 branch: fix/lane-ambiguous-match-guard
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
@@ -105,14 +105,14 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 
 ## Acceptance Criteria
 
-- [ ] AC-01: When a selector matches more than one element and `index` is omitted, `click`, `fill`, `fillcred` (for a valid lane/field), `select`, and `html` fail without acting on the page and return `matches` equal to the match count and `samples` containing up to 5 element summaries.
-      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestCommandIndexExactJSON` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
-- [ ] AC-02: When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
-      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestCommandIndexExactJSON` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
-- [ ] AC-03: `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
-      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestCommandIndexExactJSON` passed; `TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
-- [ ] AC-04: When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
-      Evidence: R-4 (`8028564`): not verified locally on macOS arm64 (`TestLaneEndToEnd` awaits Linux `browser-e2e` CI).
+- [x] AC-01: When a selector matches more than one element and `index` is omitted, `click`, `fill`, `fillcred` (for a valid lane/field), `select`, and `html` fail without acting on the page and return `matches` equal to the match count and `samples` containing up to 5 element summaries.
+      Evidence: `TestCommandIndexExactJSON` locally and GitHub Actions `browser-e2e` run `46803623064` job `143196020510` (`f4b6fd5`), `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` passed; confirmed in R-5.
+- [x] AC-02: When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
+      Evidence: `TestCommandIndexExactJSON` locally and GitHub Actions `browser-e2e` run `46803623064` job `143196020510` (`f4b6fd5`), `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` passed; confirmed in R-5.
+- [x] AC-03: `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
+      Evidence: `TestCommandIndexExactJSON` locally and GitHub Actions `browser-e2e` run `46803623064` job `143196020510` (`f4b6fd5`), `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` passed; confirmed in R-5.
+- [x] AC-04: When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
+      Evidence: GitHub Actions `browser-e2e` run `46803623064` job `143196020510` (`f4b6fd5`), `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` and `cross-lane_credentials_are_refused` passed; confirmed in R-5.
 - [x] AC-05: `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
       Evidence: inspected `skills/auth-refresh/references/workflow.md:77-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (8 tests OK).
 
@@ -147,6 +147,7 @@ None.
 | 2026-12-01 | R-3 | spec | `edf3232` | unknown | procedural | clean (0 blocking, 0 should-fix, 1 unapplied nit) |
 | 2026-12-02 | R-3 | spec | `edf3232` | n/a | n/a | accepted by owner |
 | 2026-12-02 | R-4 | implementation | `8028564` | unknown | procedural | AC-05 met; AC-01 to AC-04 not verified locally (Linux browser-e2e pending) |
+| 2026-12-02 | R-5 | implementation | `f4b6fd5` | unknown | procedural | all criteria met (verified locally + Linux browser-e2e CI run 46803623064) |
 
 ### R-1
 
@@ -198,6 +199,28 @@ EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...`, `8028564b028212
 CRITERION: AC-05 `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
 VERDICT: met
 EVIDENCE: Inspected `skills/auth-refresh/references/workflow.md:76-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'`, `8028564b0282126d9ff38bd688136f423918f821`, workflow documentation states `clicktext {text,exact}`, default `"exact": true`, `"exact": false` for substring matching, zero-based `"index"`, and ambiguous-match refusal returning `matches` and up to 5 `samples`, and all 8 Python script tests passed. No limitations.
+
+### R-5
+
+CRITERION: AC-01 When a selector matches more than one element and `index` is omitted, `click`, `fill`, `fillcred` (for a valid lane/field), `select`, and `html` fail without acting on the page and return `matches` equal to the match count and `samples` containing up to 5 element summaries.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...`, `go vet ./...`, `golangci-lint run`, and `gh run view 46803623064 --repo michielvha/auth-refresh --job 143196020510 --log`, `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`, local unit tests (`TestCommandIndexExactJSON` 4/4), `go vet`, and `golangci-lint` (0 issues) passed, and Linux `browser-e2e` CI job `143196020510` (verified `headSha` `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`) passed `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` (0.14s) verifying ambiguity refusal across `click`, `fill`, valid-lane `fillcred`, `select`, and `html`, no page mutation, and the 5-sample cap on 7 matches (`matches: 7`, `len(samples) == 5`). No limitations.
+
+CRITERION: AC-02 When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `gh run view 46803623064 --repo michielvha/auth-refresh --job 143196020510 --log`, `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`, local `TestCommandIndexExactJSON` (`omitted`, `index_zero`) passed, and Linux `browser-e2e` CI job `143196020510` (verified `headSha` `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`) passed `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` verifying `html` with `index: 0` and `index: 1`, `clicktext` with `index: 1`, and negative `index: -1` refusal without page mutation. No limitations.
+
+CRITERION: AC-03 `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `gh run view 46803623064 --repo michielvha/auth-refresh --job 143196020510 --log`, `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`, local `TestCommandIndexExactJSON` (`omitted`, `exact_true`, `exact_false`) passed, and Linux `browser-e2e` CI job `143196020510` (verified `headSha` `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`) passed `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` verifying substring `exact: false` fails with `matches: 2` and clicks neither button, `exact: false` with `index: 1` clicks only `Save and continue`, and omitted `exact` (default `true`) clicks only `Save`. No limitations.
+
+CRITERION: AC-04 When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
+VERDICT: met
+EVIDENCE: Inspected `internal/lane/server.go:612-647` and `gh run view 46803623064 --repo michielvha/auth-refresh --job 143196020510 --log`, `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`, Linux `browser-e2e` CI job `143196020510` (verified `headSha` `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`) passed `TestLaneEndToEnd/ambiguous_selector_and_clicktext_actions_fail_closed_unless_disambiguated` (confirming ambiguous `.dup-pw` samples exclude `hunter2` and show `(filled)`) and `TestLaneEndToEnd/cross-lane_credentials_are_refused` (0.00s, confirming cross-lane `fillcred` fails with `LANE MISMATCH`). No limitations.
+
+CRITERION: AC-05 `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
+VERDICT: met
+EVIDENCE: Inspected `skills/auth-refresh/references/workflow.md:76-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'`, `f4b6fd589bfdf8a79bed49956aacc86f1e991ad3`, workflow documentation states `clicktext {text,exact}`, default `"exact": true`, `"exact": false` for substring matching, zero-based `"index"`, and ambiguous-match refusal returning `matches` and up to 5 `samples`, and all 8 Python script tests passed (0.512s). No limitations.
 
 ## Sources
 

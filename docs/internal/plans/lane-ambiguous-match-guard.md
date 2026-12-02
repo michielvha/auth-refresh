@@ -121,7 +121,9 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 
 ## Tasks
 
-None yet; written once the document is planned.
+- [ ] T1 `internal/lane/lane_test.go`, `internal/lane/lane_e2e_test.go` - add failing unit tests for `Command` JSON round-trip of `index: 0`, omitted `index`, and `exact: true/false`, plus E2E subtests covering ambiguity refusal across `click`, `fill`, valid-lane `fillcred`, `select`, and `html`, disambiguation via `index`, negative `index: -1` refusal, >5 match sample cap (7 buttons -> `len(samples) == 5`), `clicktext` default `exact: true` vs `exact: false` with and without `index`, and password sample masking; `TMPDIR=/tmp go test -count=1 ./internal/lane/...` fails because `Index` and `Exact` fields do not exist yet (AC-01, AC-02, AC-03, AC-04)
+- [ ] T2 `internal/lane/lane.go`, `internal/lane/server.go` - add `Index *int` and `Exact *bool` to `Command`, implement `resolveLocator` with `EvaluateAll` sampling and password masking, wire all five selector actions and `clicktext` (default `exact: true`), and validate `fillcred` lane/field before locator resolution; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
+- [ ] T3 `skills/auth-refresh/references/workflow.md` - document `index`, `exact` (default `true`, `"exact": false` for substring matching), and ambiguous-match refusal behavior; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
 
 ## Open Questions
 

@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "Clean R-3 spec review at edf3232 (1 unapplied nit); awaiting owner acceptance."
+status: planned
+status_description: "Accepted by owner at R-3 (edf3232); ready for task breakdown."
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
 covers:
@@ -134,6 +134,7 @@ None.
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 2 should-fix findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-3 | spec | `edf3232` | unknown | procedural | clean (0 blocking, 0 should-fix, 1 unapplied nit) |
+| 2026-12-02 | R-3 | spec | `edf3232` | n/a | n/a | accepted by owner |
 
 ### R-1
 

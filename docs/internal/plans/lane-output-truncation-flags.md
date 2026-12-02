@@ -1,6 +1,6 @@
 ---
-status: in-progress
-status_description: "Claimed on fix/lane-output-truncation-flags; implementing tasks T1 to T3."
+status: complete
+status_description: "All criteria met in R-4 (b8819ef) including Linux browser-e2e CI run 46803623263; PR #28 ready for merge."
 branch: fix/lane-output-truncation-flags
 issue: https://github.com/michielvha/auth-refresh/issues/16
 goal: "Lane text, html, and controls actions report truncation explicitly with truncated: true and full length whenever they cut output."
@@ -96,11 +96,16 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
 
 ## Acceptance Criteria
 
-- [ ] AC-01: When page text exceeds 3000 bytes, `text` returns output capped within 3000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when page text is 3000 bytes or shorter, `truncated` and `len` are absent.
-- [ ] AC-02: When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
-- [ ] AC-03: When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output.
-- [ ] AC-04: A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
-- [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+- [x] AC-01: When page text exceeds 3000 bytes, `text` returns output capped within 3000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when page text is 3000 bytes or shorter, `truncated` and `len` are absent.
+      Evidence: `TestTruncateUTF8` (5/5) locally and GitHub Actions `browser-e2e` run `46803623263` job `143196021235` (`b8819ef`), `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed; confirmed in R-4.
+- [x] AC-02: When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
+      Evidence: `TestTruncateUTF8` (5/5) locally and GitHub Actions `browser-e2e` run `46803623263` job `143196021235` (`b8819ef`), `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed; confirmed in R-4.
+- [x] AC-03: When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output.
+      Evidence: GitHub Actions `browser-e2e` run `46803623263` job `143196021235` (`b8819ef`), `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed for both `/controls-short-pass` and `/controls-long`; confirmed in R-4.
+- [x] AC-04: A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
+      Evidence: GitHub Actions `browser-e2e` run `46803623263` job `143196021235` (`b8819ef`), `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed for `/controls-short-pass` with 90-char password; confirmed in R-4.
+- [x] AC-05: `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+      Evidence: inspected `skills/auth-refresh/references/workflow.md:80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (8 tests OK).
 
 ## Test Plan
 
@@ -112,9 +117,12 @@ This change modifies the Go binary (`internal/lane/server.go`) and skill workflo
 
 ## Tasks
 
-- [ ] T1 `internal/lane/lane_test.go`, `internal/lane/lane_e2e_test.go` - add failing unit tests for `truncateUTF8` and browser e2e subtests for `text`, `html`, and `controls` truncation (including separate untruncated+long-password and truncated-control pages); `TMPDIR=/tmp go test -count=1 ./internal/lane/...` fails because `truncateUTF8` does not exist yet (AC-01, AC-02, AC-03, AC-04)
-- [ ] T2 `internal/lane/server.go` - implement `truncateUTF8`, emit `truncated: true` and `len` on cut `text`/`html` outputs, and update `controlsJS` and the `controls` handler to emit per-entry `truncated`/`len` and top-level `truncated` while keeping password inputs masked without `truncated`/`len`; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
-- [ ] T3 `skills/auth-refresh/references/workflow.md` - document `truncated` and `len` on `text`, `html`, and `controls` with guidance to switch to `textfull` or a narrower `html` selector; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
+- [x] T1 `internal/lane/lane_test.go`, `internal/lane/lane_e2e_test.go` - add failing unit tests for `truncateUTF8` and browser e2e subtests for `text`, `html`, and `controls` truncation (including separate untruncated+long-password and truncated-control pages); `TMPDIR=/tmp go test -count=1 ./internal/lane/...` fails because `truncateUTF8` does not exist yet (AC-01, AC-02, AC-03, AC-04)
+      Evidence: `TMPDIR=/tmp go test -count=1 ./internal/lane/...` failed to build with `internal/lane/lane_test.go:172:24: undefined: truncateUTF8`.
+- [x] T2 `internal/lane/server.go` - implement `truncateUTF8`, emit `truncated: true` and `len` on cut `text`/`html` outputs, and update `controlsJS` and the `controls` handler to emit per-entry `truncated`/`len` and top-level `truncated` while keeping password inputs masked without `truncated`/`len`; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
+      Evidence: `TMPDIR=/tmp go test -count=1 ./...` (including all 5 `TestTruncateUTF8` subtests), `go vet ./...`, and `golangci-lint run` (0 issues) passed; `TestLaneEndToEnd` skipped locally on macOS arm64 pending Linux `browser-e2e` CI.
+- [x] T3 `skills/auth-refresh/references/workflow.md` - document `truncated` and `len` on `text`, `html`, and `controls` with guidance to switch to `textfull` or a narrower `html` selector; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
+      Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'` passed (Ran 8 tests OK).
 
 ## Open Questions
 
@@ -127,6 +135,8 @@ None.
 | 2026-12-01 | R-1 | spec | `f74a71a` | unknown | procedural | 1 should-fix and 2 nit findings (0 blocking); revising before acceptance |
 | 2026-12-01 | R-2 | spec | `39fa66a` | unknown | procedural | clean (NO FINDINGS) |
 | 2026-12-01 | R-2 | spec | `39fa66a` | n/a | n/a | accepted by owner |
+| 2026-12-01 | R-3 | implementation | `0f41383` | unknown | procedural | AC-05 met; AC-01 to AC-04 not verified locally (Linux browser-e2e pending) |
+| 2026-12-02 | R-4 | implementation | `b8819ef` | unknown | procedural | all criteria met (verified locally + Linux browser-e2e CI run 46803623263) |
 
 ### R-1
 
@@ -154,6 +164,50 @@ PROPOSAL: Add `len` to the `AC-05` inspection list in the Test Plan row so the c
 ### R-2
 
 NO FINDINGS
+
+### R-3
+
+CRITERION: AC-01 When page text exceeds 3000 bytes, `text` returns output capped within 3000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when page text is 3000 bytes or shorter, `truncated` and `len` are absent.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, 0f41383401fb67b44005a6c2a11a5fd5ce95eb04, `TestTruncateUTF8` passed all 5 subtests (`short`, `exact_limit`, `over_limit_ascii`, `over_limit_multibyte_boundary`, `over_limit_multibyte_exact_rune`) while `TestLaneEndToEnd` skipped without `AUTH_REFRESH_E2E=1` and failed at `internal/lane/lane_e2e_test.go:140` with `AUTH_REFRESH_E2E=1` because playwright driver 1.62.1 is not installed locally, E2E browser subtest for `text` action at `internal/lane/lane_e2e_test.go:281-304` exists but its execution was not observed
+
+CRITERION: AC-02 When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
+VERDICT: not verified
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` and `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, 0f41383401fb67b44005a6c2a11a5fd5ce95eb04, `TestTruncateUTF8` passed all 5 subtests while `TestLaneEndToEnd` failed at `internal/lane/lane_e2e_test.go:140` with `AUTH_REFRESH_E2E=1` because playwright driver 1.62.1 is not installed locally, E2E browser subtest for `html` action at `internal/lane/lane_e2e_test.go:306-327` exists but its execution was not observed
+
+CRITERION: AC-03 When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output.
+VERDICT: not verified
+EVIDENCE: `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, 0f41383401fb67b44005a6c2a11a5fd5ce95eb04, failed at `internal/lane/lane_e2e_test.go:140` because playwright driver 1.62.1 is not installed locally, E2E browser subtests for both `/controls-short-pass` and `/controls-long` pages at `internal/lane/lane_e2e_test.go:329-398` exist but their execution was not observed
+
+CRITERION: AC-04 A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
+VERDICT: not verified
+EVIDENCE: `AUTH_REFRESH_E2E=1 TMPDIR=/tmp go test -count=1 -v -run 'TestLaneEndToEnd' ./internal/lane/`, 0f41383401fb67b44005a6c2a11a5fd5ce95eb04, failed at `internal/lane/lane_e2e_test.go:140` because playwright driver 1.62.1 is not installed locally, E2E browser subtest for `/controls-short-pass` filling a 90-character password at `internal/lane/lane_e2e_test.go:329-364` exists but its execution was not observed
+
+CRITERION: AC-05 `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+VERDICT: met
+EVIDENCE: inspected `skills/auth-refresh/references/workflow.md:76-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'`, 0f41383401fb67b44005a6c2a11a5fd5ce95eb04, line 80 documents `"truncated": true` and `"len"` for `text`, `html`, and `controls` and instructs switching to `textfull` or a narrower `html` selector and all 8 workflow script tests passed (OK), none
+
+### R-4
+
+CRITERION: AC-01 When page text exceeds 3000 bytes, `text` returns output capped within 3000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when page text is 3000 bytes or shorter, `truncated` and `len` are absent.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` locally and `gh run view 46803623263 --repo michielvha/auth-refresh` / `gh run view --job 143196021235 --repo michielvha/auth-refresh --log` (Ubuntu 26.04 `AUTH_REFRESH_E2E=1 go test -count=1 -v -run 'TestLaneEndToEnd|TestProbe' ./internal/lane/`), b8819ef36d283e2fe96a79510386686001d388ac, `TestTruncateUTF8` passed all 5 subtests (`short`, `exact_limit`, `over_limit_ascii`, `over_limit_multibyte_boundary`, `over_limit_multibyte_exact_rune`) locally and `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed in CI run 46803623263 job 143196021235 on `headSha` b8819ef36d283e2fe96a79510386686001d388ac covering `/short-text` and `/long-text` (`internal/lane/server.go:509-520,673-682`, `internal/lane/lane_e2e_test.go:281-304`), browser E2E ran in Linux CI rather than locally on macOS arm64
+
+CRITERION: AC-02 When an element's inner HTML exceeds 6000 bytes, `html` returns output capped within 6000 bytes on a valid UTF-8 boundary, with `truncated: true` and `len` equal to the full byte length; when inner HTML is 6000 bytes or shorter, `truncated` and `len` are absent.
+VERDICT: met
+EVIDENCE: `TMPDIR=/tmp go test -count=1 -v ./internal/lane/...` locally and `gh run view 46803623263 --repo michielvha/auth-refresh` / `gh run view --job 143196021235 --repo michielvha/auth-refresh --log`, b8819ef36d283e2fe96a79510386686001d388ac, `TestTruncateUTF8` passed all 5 subtests locally and `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed in CI run 46803623263 job 143196021235 on `headSha` b8819ef36d283e2fe96a79510386686001d388ac covering `/long-html` `#short` and `#long` (`internal/lane/server.go:532-543,673-682`, `internal/lane/lane_e2e_test.go:306-327`), browser E2E ran in Linux CI rather than locally on macOS arm64
+
+CRITERION: AC-03 When any visible non-password control's trimmed text exceeds 70 characters, `controls` returns that entry with `text` capped at 70 characters, `truncated: true`, and `len` equal to its full text length, and sets top-level `truncated: true`; when no returned control exceeds 70 characters, both `truncated` and `len` are absent from entries and `truncated` is absent from top-level output.
+VERDICT: met
+EVIDENCE: `gh run view 46803623263 --repo michielvha/auth-refresh` and `gh run view --job 143196021235 --repo michielvha/auth-refresh --log`, b8819ef36d283e2fe96a79510386686001d388ac, `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed in CI run 46803623263 job 143196021235 on `headSha` b8819ef36d283e2fe96a79510386686001d388ac verifying both `/controls-short-pass` (top-level `truncated` absent, entry `truncated` and `len` absent) and `/controls-long` (top-level `truncated: true`, `longbtn` capped at 70 chars with `truncated: true` and `len: 95`, short `ok` button omitting `truncated` and `len`) (`internal/lane/server.go:544-557,684-699`, `internal/lane/lane_e2e_test.go:329-398`), browser E2E ran in Linux CI rather than locally on macOS arm64
+
+CRITERION: AC-04 A visible password input whose value exceeds 70 characters reports `text: "(filled)"` and omits both `truncated` and `len`, and does not trigger top-level `truncated: true`.
+VERDICT: met
+EVIDENCE: `gh run view 46803623263 --repo michielvha/auth-refresh` and `gh run view --job 143196021235 --repo michielvha/auth-refresh --log`, b8819ef36d283e2fe96a79510386686001d388ac, `TestLaneEndToEnd/text,_html,_and_controls_report_truncation_flags_accurately` passed in CI run 46803623263 job 143196021235 on `headSha` b8819ef36d283e2fe96a79510386686001d388ac verifying `/controls-short-pass` with a 90-character password filled into `#pw` returns `text: "(filled)"`, omits `truncated` and `len` on the entry and top-level `truncated`, and does not leak the password value (`internal/lane/server.go:687-696`, `internal/lane/lane_e2e_test.go:329-364`), browser E2E ran in Linux CI rather than locally on macOS arm64
+
+CRITERION: AC-05 `skills/auth-refresh/references/workflow.md` documents the `truncated` and `len` fields and instructs the agent to switch to `textfull` or a narrower `html` selector when `truncated: true` is returned.
+VERDICT: met
+EVIDENCE: inspected `skills/auth-refresh/references/workflow.md:76-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py' -v`, b8819ef36d283e2fe96a79510386686001d388ac, line 80 documents `"truncated": true` and `"len"` for `text`, `html`, and `controls` and directs agents to switch to `textfull` or a narrower `html` selector when `"truncated": true` appears and all 8 workflow script tests passed (OK), none
 
 ## Sources
 

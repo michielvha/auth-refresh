@@ -1,25 +1,25 @@
 {
-  "version": "0.2.7",
+  "version": "0.2.8",
   "assets": {
     "darwin_amd64": {
-      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.7/auth-refresh_0.2.7_darwin_amd64.tar.gz",
-      "asset_sha256": "c87f951554ea85738b427f3b93b761828f61063d72bb256be5e85c51c8e4674b",
-      "binary_sha256": "5658482851577207c3fe2a6978db6612db68c40520fc29fbadc342c5a3dafc50"
+      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.8/auth-refresh_0.2.8_darwin_amd64.tar.gz",
+      "asset_sha256": "be8db7c5d64d4170619fef3d6525981aae8af881c0f1b40b4da2725cf601224d",
+      "binary_sha256": "a0a9a9f29f0892eec8eae7f794e672f88f114c6f2bc8a47b636a8d1f33769c45"
     },
     "darwin_arm64": {
-      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.7/auth-refresh_0.2.7_darwin_arm64.tar.gz",
-      "asset_sha256": "f67f8334a68a74e4a118c92eefd22880f428c4dc03f0ebd3831010c0be82a904",
-      "binary_sha256": "165908b8f41efeb3d91a4fd0d2ade831fd8f575e5140ab48d1800d6135cc6263"
+      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.8/auth-refresh_0.2.8_darwin_arm64.tar.gz",
+      "asset_sha256": "3c0d7425e39b411cb446a7f529f392593de8cefb0f4623131b7a5036a37f5b7e",
+      "binary_sha256": "c5cd1e8c9cd7c9f2eaf0c28886d34703bb3534f0d68a2b519a7a6965ae12dd7d"
     },
     "linux_amd64": {
-      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.7/auth-refresh_0.2.7_linux_amd64.tar.gz",
-      "asset_sha256": "a0a52aa8dc76e06a8dbb0bb83763a30d100e0ec37010b119746df6daf9080b8b",
-      "binary_sha256": "ffd91829cf21f20c59f2332757fb49c64d1ee9df19b033d1a50c5bf4301bebb2"
+      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.8/auth-refresh_0.2.8_linux_amd64.tar.gz",
+      "asset_sha256": "12f34b1234642f97d93e9f8975de59b5fa7c9dd026d90dde193e0da5c6c22754",
+      "binary_sha256": "d28eed323b0c458f75b9958b885c300cb581ae8a1da6071cf5f05d297db80844"
     },
     "linux_arm64": {
-      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.7/auth-refresh_0.2.7_linux_arm64.tar.gz",
-      "asset_sha256": "71a1d9774e98f52b1afcf5c37320d063f4e63238199c306339fa8f10b5e8e1b1",
-      "binary_sha256": "da5a9006b9a6988df4915f0429a04f251eb799425fc362cddbcbaa44536431d9"
+      "url": "https://github.com/michielvha/auth-refresh/releases/download/v0.2.8/auth-refresh_0.2.8_linux_arm64.tar.gz",
+      "asset_sha256": "8b2964138f7514ec97bfab8baf9c567825bd32ac0bf50df8d691a0bb0edf0ad3",
+      "binary_sha256": "974b805e7aec91c7ef9f85fe096dd0ad3f46ee8f8d2065392a3ae50035ef969a"
     }
   }
 }

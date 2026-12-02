@@ -109,7 +109,8 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
 - [ ] AC-02: When `index` is provided (including `0`), selector actions and `clicktext` act on the zero-based `Nth(index)` matching element; a negative `index` fails with a validation error without acting on the page.
 - [ ] AC-03: `clicktext` defaults to exact text matching (`exact: true`) and supports `"exact": false` for substring matching; when two elements match (for example, two buttons sharing a substring under `exact: false`), `clicktext` fails without clicking and returns `matches` and `samples`, while default exact matching or `index` clicks the intended button only.
 - [ ] AC-04: When an ambiguous selector matches password inputs, `samples` never includes any password value (showing `(filled)` instead), and a cross-lane `fillcred` request still fails with `LANE MISMATCH`.
-- [ ] AC-05: `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
+- [x] AC-05: `skills/auth-refresh/references/workflow.md` documents `index`, `exact` (default `true`, `"exact": false` for substring matching), and the ambiguous-match refusal behavior.
+      Evidence: inspected `skills/auth-refresh/references/workflow.md:77-80` and ran `python3 -m unittest discover -s scripts -p 'test_*.py'` (8 tests OK).
 
 ## Test Plan
 
@@ -126,7 +127,8 @@ This change modifies the Go binary (`internal/lane/lane.go`, `internal/lane/serv
       Evidence: `TMPDIR=/tmp go test -count=1 ./internal/lane/...` failed to build (`unknown field Index/Exact in struct literal of type Command`, `c.Index undefined`, `c.Exact undefined`).
 - [x] T2 `internal/lane/lane.go`, `internal/lane/server.go` - add `Index *int` and `Exact *bool` to `Command`, implement `resolveLocator` with `EvaluateAll` sampling and password masking, wire all five selector actions and `clicktext` (default `exact: true`), and validate `fillcred` lane/field before locator resolution; `TMPDIR=/tmp go test -count=1 ./...`, `go vet ./...`, and `golangci-lint run` pass (AC-01, AC-02, AC-03, AC-04)
       Evidence: `TMPDIR=/tmp go test -count=1 ./...` (including all 4 `TestCommandIndexExactJSON` subtests), `go vet ./...`, and `golangci-lint run` (0 issues) passed; `TestLaneEndToEnd` skipped locally on macOS arm64 pending Linux `browser-e2e` CI.
-- [ ] T3 `skills/auth-refresh/references/workflow.md` - document `index`, `exact` (default `true`, `"exact": false` for substring matching), and ambiguous-match refusal behavior; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
+- [x] T3 `skills/auth-refresh/references/workflow.md` - document `index`, `exact` (default `true`, `"exact": false` for substring matching), and ambiguous-match refusal behavior; `python3 -m unittest discover -s scripts -p 'test_*.py'` passes (AC-05)
+      Evidence: `python3 -m unittest discover -s scripts -p 'test_*.py'` passed (Ran 8 tests OK).
 
 ## Open Questions
 

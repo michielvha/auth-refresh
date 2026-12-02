@@ -74,9 +74,10 @@ $L park <lane>             # about:blank: kills a live challenge, keeps cookies
 Exit code 3 from any `lane` command means the lane is not running.
 
 Driver actions: `goto {url}`, `fill {selector,text}`, `fillcred {selector,field}`,
-`click {selector}`, `clicktext {text}`, `press {key}`, `select`, `text`,
+`click {selector}`, `clicktext {text,exact}`, `press {key}`, `select`, `text`,
 `textfull {file}`, `html {selector}`, `controls` (password values show as `(filled)`), `waiturl {pattern,ms}`,
 `wait {ms}`, `shot {file}`, `state {file}`, `quit`.
+Selector actions (`click`, `fill`, `fillcred`, `select`, `html`) and `clicktext` fail without acting when more than one element matches, returning `matches` and up to 5 `samples`; narrow the selector or pass a zero-based `"index"` to disambiguate. `clicktext` defaults to exact whole-text matching (`"exact": true`); pass `"exact": false` for substring matching.
 
 **Pick the lane from what you are logging into, never from what is warm.** A
 cached IdP session outranks whatever username you type, so a login in the

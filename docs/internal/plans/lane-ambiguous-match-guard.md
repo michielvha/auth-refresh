@@ -1,6 +1,7 @@
 ---
-status: planned
-status_description: "Accepted by owner at R-3 (edf3232); ready for task breakdown."
+status: in-progress
+status_description: "Claimed on fix/lane-ambiguous-match-guard; implementing tasks T1 to T3."
+branch: fix/lane-ambiguous-match-guard
 issue: https://github.com/michielvha/auth-refresh/issues/17
 goal: "Selector actions and clicktext fail with match count and sample labels when multiple elements match unless an explicit index is provided, and clicktext supports exact matching."
 covers:

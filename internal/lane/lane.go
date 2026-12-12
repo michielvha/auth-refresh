@@ -26,6 +26,8 @@ type Command struct {
 	Value    string   `json:"value,omitempty"`
 	Label    string   `json:"label,omitempty"`
 	Key      string   `json:"key,omitempty"`
+	Index    *int     `json:"index,omitempty"`
+	Exact    *bool    `json:"exact,omitempty"`
 	Files    []string `json:"files,omitempty"`
 	Chooser  bool     `json:"chooser,omitempty"`
 	Lines    []string `json:"lines,omitempty"`

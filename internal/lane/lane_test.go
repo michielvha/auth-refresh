@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/michielvha/auth-refresh/internal/config"
 )
@@ -280,4 +281,77 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestCommandIndexExactJSON(t *testing.T) {
+	zero := 0
+	yes, no := true, false
+	tests := []struct {
+		name      string
+		raw       string
+		wantIndex *int
+		wantExact *bool
+	}{
+		{"omitted", `{"action":"clicktext","text":"Save"}`, nil, nil},
+		{"index zero", `{"action":"click","selector":"button","index":0}`, &zero, nil},
+		{"exact true", `{"action":"clicktext","text":"Save","exact":true}`, nil, &yes},
+		{"exact false", `{"action":"clicktext","text":"Save","exact":false}`, nil, &no},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c Command
+			if err := json.Unmarshal([]byte(tt.raw), &c); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if (c.Index == nil) != (tt.wantIndex == nil) || (c.Index != nil && *c.Index != *tt.wantIndex) {
+				t.Fatalf("Index = %v, want %v", c.Index, tt.wantIndex)
+			}
+			if (c.Exact == nil) != (tt.wantExact == nil) || (c.Exact != nil && *c.Exact != *tt.wantExact) {
+				t.Fatalf("Exact = %v, want %v", c.Exact, tt.wantExact)
+			}
+			b, err := json.Marshal(c)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			var round Command
+			if err := json.Unmarshal(b, &round); err != nil {
+				t.Fatalf("round-trip unmarshal: %v", err)
+			}
+			if (round.Index == nil) != (tt.wantIndex == nil) || (round.Index != nil && *round.Index != *tt.wantIndex) {
+				t.Fatalf("round-trip Index = %v, want %v", round.Index, tt.wantIndex)
+			}
+			if (round.Exact == nil) != (tt.wantExact == nil) || (round.Exact != nil && *round.Exact != *tt.wantExact) {
+				t.Fatalf("round-trip Exact = %v, want %v", round.Exact, tt.wantExact)
+			}
+		})
+	}
+}
+
+func TestTruncateUTF8(t *testing.T) {
+	tests := []struct {
+		name      string
+		in        string
+		maxBytes  int
+		wantOut   string
+		wantFull  int
+		wantTrunc bool
+	}{
+		{"short", "hello", 10, "hello", 5, false},
+		{"exact limit", "hello", 5, "hello", 5, false},
+		{"over limit ascii", "abcdefghij", 5, "abcde", 10, true},
+		{"over limit multibyte boundary", "abécd", 3, "ab", 6, true},
+		{"over limit multibyte exact rune", "abécd", 4, "abé", 6, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, full, trunc := truncateUTF8(tt.in, tt.maxBytes)
+			if got != tt.wantOut || full != tt.wantFull || trunc != tt.wantTrunc {
+				t.Fatalf("truncateUTF8(%q, %d) = (%q, %d, %v), want (%q, %d, %v)",
+					tt.in, tt.maxBytes, got, full, trunc, tt.wantOut, tt.wantFull, tt.wantTrunc)
+			}
+			if !utf8.ValidString(got) {
+				t.Fatalf("output %q is not valid UTF-8", got)
+			}
+		})
+	}
 }

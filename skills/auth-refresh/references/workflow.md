@@ -74,10 +74,12 @@ $L park <lane>             # about:blank: kills a live challenge, keeps cookies
 Exit code 3 from any `lane` command means the lane is not running.
 
 Driver actions: `goto {url}`, `fill {selector,text}`, `fillcred {selector,field}`,
-`click {selector}`, `clicktext {text}`, `press {key}`, `typelines {lines}`,
+`click {selector}`, `clicktext {text,exact}`, `press {key}`, `typelines {lines}`,
 `select`, `upload {selector,files,chooser}`, `download {selector,file}`,
 `text`, `textfull {file}`, `html {selector}`, `controls` (password values show as `(filled)`),
 `waiturl {pattern,ms}`, `wait {ms}`, `shot {file}`, `state {file}`, `quit`.
+Selector actions (`click`, `fill`, `fillcred`, `select`, `html`, `upload`, `download`) and `clicktext` fail without acting when more than one element matches, returning `matches` and up to 5 `samples`; narrow the selector or pass a zero-based `"index"` to disambiguate. `clicktext` defaults to exact whole-text matching (`"exact": true`); pass `"exact": false` for substring matching.
+When `text`, `html`, or `controls` cuts its output, the reply includes `"truncated": true` and `"len"` (the full length on `text`, `html`, and each cut `controls` entry; password fields never report `truncated` or `len`). If you see `"truncated": true`, switch to `textfull` for page text or a narrower `html` selector.
 
 **Pick the lane from what you are logging into, never from what is warm.** A
 cached IdP session outranks whatever username you type, so a login in the
@@ -154,7 +156,7 @@ back.
 
 | Flow | Where the tap lands | What you still owe |
 |---|---|---|
-| az device code | Microsoft "Are you trying to sign in to Microsoft Azure CLI?" | Click `#idSIButton9`. `az` polls forever until you do. |
+| az device code | Microsoft "Are you trying to sign in to Microsoft Azure CLI?" or "Approve sign-in on another device" | Click `#idSIButton9` on "trying to sign in" or `input[value="Approve"]` on "Approve sign-in on another device" (never click "This wasn't me"). `az` polls forever until you do. |
 | aws `sso login` | AWS "Allow access" or the `127.0.0.1/oauth/callback` redirect | Click any remaining button; then confirm `Successfully logged into Start URL` in the log. |
 | `start idp` | The app page you requested | `waiturl` on it, then save `state`. |
 
@@ -169,8 +171,12 @@ So **before** surfacing the number, start a background watcher that clicks it:
 
 ```bash
 for i in $(seq 1 60); do
-  auth-refresh lane send <lane> '{"action":"text"}' | grep -qi "trying to sign in" && {
-    auth-refresh lane send <lane> '{"action":"click","selector":"#idSIButton9"}'; echo "clicked confirm"; break; }
+  out=$(auth-refresh lane send <lane> '{"action":"text"}')
+  if printf '%s' "$out" | grep -qi "trying to sign in"; then
+    auth-refresh lane send <lane> '{"action":"click","selector":"#idSIButton9"}' && { echo "clicked confirm"; break; }
+  elif printf '%s' "$out" | grep -qi "approve sign-in on another device"; then
+    auth-refresh lane send <lane> '{"action":"click","selector":"input[value=\"Approve\"]"}' && { echo "clicked confirm"; break; }
+  fi
   sleep 3
 done
 ```
@@ -223,6 +229,7 @@ Then read the page:
   (the visible mixed-case text times out). Inspect with `html #tilesHolder`.
 - IdP password / MFA → see `start idp` steps 2–4.
 - "Are you trying to sign in…" → click `#idSIButton9` (or let the watcher do it).
+- "Approve sign-in on another device" → click `input[value="Approve"]` (or let the watcher do it); never click "This wasn't me". Note that `<input>` button labels do not appear in `text` output.
 
 `AADSTS50199`, `AADSTS53003` or any message saying conditional access blocks
 device code: stop and report it verbatim. The person must log in at the

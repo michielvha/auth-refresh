@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/michielvha/auth-refresh/internal/browserruntime"
 	"github.com/michielvha/auth-refresh/internal/config"
@@ -464,27 +465,46 @@ func ms(v int, def float64) *float64 {
 
 func (s *server) act(c Command, out map[string]any) error {
 	p := s.page
-	first := func() playwright.Locator { return p.Locator(c.Selector).First() }
+	resolve := func() (playwright.Locator, error) {
+		return resolveLocator(p.Locator(c.Selector), c.Index, out)
+	}
 	switch c.Action {
 	case "goto":
 		_, err := p.Goto(c.URL, playwright.PageGotoOptions{Timeout: ms(c.MS, 60000), WaitUntil: playwright.WaitUntilStateDomcontentloaded})
 		return err
 	case "click":
-		return first().Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
+		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
 	case "clicktext":
-		return p.GetByText(c.Text).First().Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
+		exact := c.Exact == nil || *c.Exact
+		loc, err := resolveLocator(p.GetByText(c.Text, playwright.PageGetByTextOptions{Exact: playwright.Bool(exact)}), c.Index, out)
+		if err != nil {
+			return err
+		}
+		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
 	case "fill":
-		return first().Fill(c.Text, playwright.LocatorFillOptions{Timeout: ms(c.MS, actionTimeout)})
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
+		return loc.Fill(c.Text, playwright.LocatorFillOptions{Timeout: ms(c.MS, actionTimeout)})
 	case "fillcred":
-		return s.fillcred(c, first())
+		return s.fillcred(c, out)
 	case "select":
+		loc, err := resolve()
+		if err != nil {
+			return err
+		}
 		v := playwright.SelectOptionValues{}
 		if c.Value != "" {
 			v.Values = &[]string{c.Value}
 		} else {
 			v.Labels = &[]string{c.Label}
 		}
-		sel, err := first().SelectOption(v, playwright.LocatorSelectOptionOptions{Timeout: ms(c.MS, actionTimeout)})
+		sel, err := loc.SelectOption(v, playwright.LocatorSelectOptionOptions{Timeout: ms(c.MS, actionTimeout)})
 		out["selected"] = sel
 		return err
 	case "acceptnext":
@@ -508,11 +528,16 @@ func (s *server) act(c Command, out map[string]any) error {
 		return p.WaitForURL(re, playwright.PageWaitForURLOptions{Timeout: ms(c.MS, 60000)})
 	case "text":
 		t, err := bodyText(p)
-		if len(t) > 3000 {
-			t = t[:3000]
+		if err != nil {
+			return err
 		}
-		out["text"] = t
-		return err
+		clipped, fullLen, truncated := truncateUTF8(t, 3000)
+		out["text"] = clipped
+		if truncated {
+			out["truncated"] = true
+			out["len"] = fullLen
+		}
+		return nil
 	case "textfull":
 		f, err := SafeOutFile(s.paths.Out, c.File, "page.txt")
 		if err != nil {
@@ -525,16 +550,35 @@ func (s *server) act(c Command, out map[string]any) error {
 		out["saved"], out["len"] = filepath.Base(f), len(t)
 		return os.WriteFile(f, []byte(t), 0o600)
 	case "html":
-		h, err := first().InnerHTML(playwright.LocatorInnerHTMLOptions{Timeout: ms(c.MS, actionTimeout)})
-		if len(h) > 6000 {
-			h = h[:6000]
+		loc, err := resolve()
+		if err != nil {
+			return err
 		}
-		out["html"] = h
-		return err
+		h, err := loc.InnerHTML(playwright.LocatorInnerHTMLOptions{Timeout: ms(c.MS, actionTimeout)})
+		if err != nil {
+			return err
+		}
+		clipped, fullLen, truncated := truncateUTF8(h, 6000)
+		out["html"] = clipped
+		if truncated {
+			out["truncated"] = true
+			out["len"] = fullLen
+		}
+		return nil
 	case "controls":
 		v, err := p.Evaluate(controlsJS)
-		out["controls"] = v
-		return err
+		if err != nil {
+			return err
+		}
+		if m, ok := v.(map[string]any); ok {
+			out["controls"] = m["controls"]
+			if trunc, _ := m["truncated"].(bool); trunc {
+				out["truncated"] = true
+			}
+		} else {
+			out["controls"] = v
+		}
+		return nil
 	case "shot":
 		f, err := SafeOutFile(s.paths.Out, c.File, "shot.png")
 		if err != nil {
@@ -549,11 +593,11 @@ func (s *server) act(c Command, out map[string]any) error {
 	case "press":
 		return p.Keyboard().Press(c.Key)
 	case "upload":
-		return s.upload(c, first(), out)
+		return s.upload(c, out)
 	case "typelines":
 		return s.typelines(c, out)
 	case "download":
-		return s.download(c, first(), out)
+		return s.download(c, out)
 	case "whoami":
 		return s.whoami(out)
 	case "quit":
@@ -593,7 +637,7 @@ func (s *server) whoami(out map[string]any) error {
 }
 
 // fillcred fills a credential without it ever reaching a log, a reply or a shell.
-func (s *server) fillcred(c Command, loc playwright.Locator) error {
+func (s *server) fillcred(c Command, out map[string]any) error {
 	want := c.Section
 	if want == "" {
 		want = s.name
@@ -603,6 +647,10 @@ func (s *server) fillcred(c Command, loc playwright.Locator) error {
 	}
 	if c.Field != "user" && c.Field != "pass" {
 		return fmt.Errorf("field must be user or pass, got %q", c.Field)
+	}
+	loc, err := resolveLocator(s.page.Locator(c.Selector), c.Index, out)
+	if err != nil {
+		return err
 	}
 	v, err := creds.Lookup(s.cfg.CredsFile, want, c.Field)
 	if err != nil {
@@ -633,13 +681,17 @@ func validateUploadFiles(files []string) ([]string, error) {
 	return clean, nil
 }
 
-func (s *server) upload(c Command, loc playwright.Locator, out map[string]any) error {
+func (s *server) upload(c Command, out map[string]any) error {
 	paths, err := validateUploadFiles(c.Files)
 	if err != nil {
 		return err
 	}
 	if c.Selector == "" {
 		return errors.New("selector must not be empty")
+	}
+	loc, err := resolveLocator(s.page.Locator(c.Selector), c.Index, out)
+	if err != nil {
+		return err
 	}
 	if !c.Chooser {
 		if err := loc.SetInputFiles(paths, playwright.LocatorSetInputFilesOptions{Timeout: ms(c.MS, actionTimeout)}); err != nil {
@@ -732,7 +784,7 @@ func saveDownload(dl downloadHandle, outDir, requestedFile string, out map[strin
 	return nil
 }
 
-func (s *server) download(c Command, loc playwright.Locator, out map[string]any) error {
+func (s *server) download(c Command, out map[string]any) error {
 	if c.Selector == "" {
 		return errors.New("selector must not be empty")
 	}
@@ -741,6 +793,10 @@ func (s *server) download(c Command, loc playwright.Locator, out map[string]any)
 			return err
 		}
 	}
+	loc, err := resolveLocator(s.page.Locator(c.Selector), c.Index, out)
+	if err != nil {
+		return err
+	}
 	dl, err := s.page.ExpectDownload(func() error {
 		return loc.Click(playwright.LocatorClickOptions{Timeout: ms(c.MS, actionTimeout)})
 	}, playwright.PageExpectDownloadOptions{Timeout: ms(c.MS, 30000)})
@@ -748,6 +804,50 @@ func (s *server) download(c Command, loc playwright.Locator, out map[string]any)
 		return err
 	}
 	return saveDownload(dl, s.paths.Out, c.File, out)
+}
+
+const sampleMatchesJS = `els => els.slice(0, 5).map(el => {
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'input' && el.type === 'password') {
+    const id = el.id ? '#' + el.id : '';
+    const name = el.name ? '[name=' + el.name + ']' : '';
+    const state = el.value ? ' (filled)' : '';
+    return tag + '[type=password]' + id + name + state;
+  }
+  const text = (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 60);
+  if (text) return text;
+  if (el.id) return tag + '#' + el.id;
+  if (el.name) return tag + '[name=' + el.name + ']';
+  return tag || 'element';
+})`
+
+func resolveLocator(loc playwright.Locator, index *int, out map[string]any) (playwright.Locator, error) {
+	if index != nil {
+		if *index < 0 {
+			return nil, fmt.Errorf("index must be >= 0, got %d", *index)
+		}
+		return loc.Nth(*index), nil
+	}
+	n, err := loc.Count()
+	if err != nil {
+		return nil, fmt.Errorf("counting matches: %w", err)
+	}
+	if n > 1 {
+		samples := []string{}
+		if v, evalErr := loc.EvaluateAll(sampleMatchesJS); evalErr == nil {
+			if list, ok := v.([]any); ok {
+				for _, item := range list {
+					if s, ok := item.(string); ok {
+						samples = append(samples, s)
+					}
+				}
+			}
+		}
+		out["matches"] = n
+		out["samples"] = samples
+		return nil, fmt.Errorf("ambiguous match: %d elements matched (pass index 0..%d or narrow selector): %s", n, n-1, strings.Join(samples, " | "))
+	}
+	return loc, nil
 }
 
 func (s *server) saveState(c Command, out map[string]any) error {
@@ -793,12 +893,32 @@ func bodyText(p playwright.Page) (string, error) {
 	return "", err
 }
 
+// truncateUTF8 caps s to at most maxBytes on a valid UTF-8 rune boundary,
+// returning the clipped string, the original byte length, and whether s was cut.
+func truncateUTF8(s string, maxBytes int) (string, int, bool) {
+	if len(s) <= maxBytes {
+		return s, len(s), false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut], len(s), true
+}
+
 const controlsJS = `() => { const o = [];
   document.querySelectorAll('input,button,a,[role=button],select,textarea').forEach(el => {
     const r = el.getBoundingClientRect();
     const isSecret = el.type === 'password';
-    o.push({tag: el.tagName, type: el.type || null, id: el.id || null, name: el.name || null,
-      text: isSecret ? (el.value ? '(filled)' : '') : (el.innerText || el.value || el.placeholder || '').trim().slice(0, 70),
-      visible: r.width > 0 && r.height > 0});
+    const raw = isSecret ? '' : (el.innerText || el.value || el.placeholder || '').trim();
+    const entry = {tag: el.tagName, type: el.type || null, id: el.id || null, name: el.name || null,
+      text: isSecret ? (el.value ? '(filled)' : '') : raw.slice(0, 70),
+      visible: r.width > 0 && r.height > 0};
+    if (!isSecret && raw.length > 70) {
+      entry.truncated = true;
+      entry.len = raw.length;
+    }
+    o.push(entry);
   });
-  return o.filter(f => f.visible && (f.text || f.name || f.id)); }`
+  const list = o.filter(f => f.visible && (f.text || f.name || f.id));
+  return {controls: list, truncated: list.some(f => f.truncated === true)}; }`

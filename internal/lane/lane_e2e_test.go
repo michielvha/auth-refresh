@@ -52,18 +52,27 @@ func (f *fakeIdP) count(path string) int {
 const probeInput = `<input name="probe">`
 
 var idpPages = map[string]string{
-	"/login":     `<form><input name="identifier"><input type="password" name="pw"><input type="submit"></form>`,
-	"/password":  `<h2>Verify with your password</h2><input type="password" name="credentials.passcode"><input type="submit" value="Verify">`,
-	"/device":    `<h1>Enter code</h1><p>Enter the code displayed on your app or device.</p><input name="otc"><input type="submit" id="idSIButton9" value="Next">`,
-	"/confirm":   `<h1>Are you trying to sign in to Microsoft Azure CLI?</h1><input type="submit" id="idSIButton9" value="Continue">`,
-	"/challenge": `<p>Push notification sent. On your phone, tap 42 in Okta Verify.</p>`,
+	"/login":           `<form><input name="identifier"><input type="password" name="pw"><input type="submit"></form>`,
+	"/password":        `<h2>Verify with your password</h2><input type="password" name="credentials.passcode"><input type="submit" value="Verify">`,
+	"/device":          `<h1>Enter code</h1><p>Enter the code displayed on your app or device.</p><input name="otc"><input type="submit" id="idSIButton9" value="Next">`,
+	"/confirm":         `<h1>Are you trying to sign in to Microsoft Azure CLI?</h1><input type="submit" id="idSIButton9" value="Continue" onclick="location.href='/appverify'">`,
+	"/confirm-approve": `<h1>Approve sign-in on another device</h1><input type="submit" value="Approve" onclick="location.href='/appverify'"><input type="button" value="This wasn't me" onclick="location.href='/rejected'">`,
+	"/appverify":       `<p>You have signed in to the Microsoft Azure Cross-platform Command Line Interface application</p>`,
+	"/rejected":        `<p>Sign-in rejected</p>`,
+	"/challenge":       `<p>Push notification sent. On your phone, tap 42 in Okta Verify.</p>`,
 	// Reading the body text throws, as a hostile or broken page can.
 	"/unreadable": `<p>secret</p><script>Object.defineProperty(document.body,'innerText',{get(){throw new Error('no text for you')}})</script>`,
 	// The button starts a 5s busy loop shortly after the click returns.
-	"/busy":          `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
-	"/upload":        `<input id="direct" type="file" multiple onchange="document.getElementById('names').textContent=Array.from(this.files).map(f=>f.name).join(',')"><input id="hidden" type="file" style="display:none" onchange="document.getElementById('names').textContent='chooser:'+Array.from(this.files).map(f=>f.name).join(',')"><button id="pick" onclick="window.__clicks=(window.__clicks||0)+1;document.getElementById('clicks').textContent=String(window.__clicks);document.getElementById('hidden').click()">Pick</button><div id="clicks">0</div><div id="names"></div>`,
-	"/typelines":     `<textarea id="body"></textarea><div id="mirror"></div><script>document.getElementById('body').addEventListener('input', e => { document.getElementById('mirror').textContent = JSON.stringify(e.target.value); });</script>`,
-	"/download-page": `<a id="dl" href="/download">Download key</a>`,
+	"/busy":                `<button id="go" onclick="setTimeout(()=>{const e=Date.now()+5000;while(Date.now()<e){}},300)">go</button>`,
+	"/short-text":          `<p>short body</p>`,
+	"/long-text":           `<p>` + strings.Repeat("a", 3500) + `</p>`,
+	"/long-html":           `<div id="short"><span>ok</span></div><div id="long">` + strings.Repeat("<span>x</span>", 500) + `</div>`,
+	"/controls-short-pass": `<button id="ok">OK</button><input id="pw" type="password" name="pw">`,
+	"/controls-long":       `<button id="ok">OK</button><button id="longbtn">` + strings.Repeat("L", 95) + `</button>`,
+	"/ambiguous":           `<div id="clicked">none</div><button class="save" onclick="document.getElementById('clicked').textContent='save'">Save</button><button class="save" onclick="document.getElementById('clicked').textContent='save-continue'">Save and continue</button><input class="dup-in" name="a"><input class="dup-in" name="b"><input class="dup-pw" id="pw1" type="password" name="pw1"><input class="dup-pw" id="pw2" type="password" name="pw2"><select class="dup-sel" name="s1"><option value="1">One</option></select><select class="dup-sel" name="s2"><option value="2">Two</option></select><div class="dup-html">first-html</div><div class="dup-html">second-html</div><button class="many">M1</button><button class="many">M2</button><button class="many">M3</button><button class="many">M4</button><button class="many">M5</button><button class="many">M6</button><button class="many">M7</button>`,
+	"/upload":              `<input id="direct" type="file" multiple onchange="document.getElementById('names').textContent=Array.from(this.files).map(f=>f.name).join(',')"><input id="hidden" type="file" style="display:none" onchange="document.getElementById('names').textContent='chooser:'+Array.from(this.files).map(f=>f.name).join(',')"><button id="pick" onclick="window.__clicks=(window.__clicks||0)+1;document.getElementById('clicks').textContent=String(window.__clicks);document.getElementById('hidden').click()">Pick</button><div id="clicks">0</div><div id="names"></div>`,
+	"/typelines":           `<textarea id="body"></textarea><div id="mirror"></div><script>document.getElementById('body').addEventListener('input', e => { document.getElementById('mirror').textContent = JSON.stringify(e.target.value); });</script>`,
+	"/download-page":       `<a id="dl" href="/download">Download key</a>`,
 }
 
 func newFakeIdP() *fakeIdP {
@@ -332,6 +341,7 @@ func TestLaneEndToEnd(t *testing.T) {
 		{"/password", false, false},
 		{"/device", false, false},
 		{"/confirm", false, false},
+		{"/confirm-approve", false, false},
 		{"/challenge", true, false},
 		{"/unreadable", false, true},
 		{"/busy", false, true},
@@ -371,6 +381,249 @@ func TestLaneEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ambiguous selector and clicktext actions fail closed unless disambiguated", func(t *testing.T) {
+		intPtr := func(v int) *int { return &v }
+		boolPtr := func(v bool) *bool { return &v }
+
+		send(Command{Action: "goto", URL: idp.URL + "/ambiguous"})
+
+		// All five selector actions refuse ambiguity without index.
+		if r := send(Command{Action: "click", Selector: ".save"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous click must fail with matches=2: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "none" {
+			t.Fatalf("ambiguous click mutated page: %+v", c)
+		}
+		if r := send(Command{Action: "fill", Selector: ".dup-in", Text: "x"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous fill must fail with matches=2: %+v", r)
+		}
+		if r := send(Command{Action: "fillcred", Selector: ".dup-in", Field: "user"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous valid-lane fillcred must fail with matches=2: %+v", r)
+		}
+		if r := send(Command{Action: "select", Selector: ".dup-sel", Value: "1"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous select must fail with matches=2: %+v", r)
+		}
+		if r := send(Command{Action: "html", Selector: ".dup-html"}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous html must fail with matches=2: %+v", r)
+		}
+
+		// Negative index fails immediately without mutating.
+		if r := send(Command{Action: "click", Selector: ".save", Index: intPtr(-1)}); r.OK {
+			t.Fatalf("negative index must fail: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "none" {
+			t.Fatalf("negative index mutated page: %+v", c)
+		}
+
+		// Disambiguation with index 0 and 1 works.
+		if r := send(Command{Action: "html", Selector: ".dup-html", Index: intPtr(0)}); !r.OK || r.Extra["html"] != "first-html" {
+			t.Fatalf("html index 0: %+v", r)
+		}
+		if r := send(Command{Action: "html", Selector: ".dup-html", Index: intPtr(1)}); !r.OK || r.Extra["html"] != "second-html" {
+			t.Fatalf("html index 1: %+v", r)
+		}
+
+		// >5 matches cap samples at 5.
+		r := send(Command{Action: "click", Selector: ".many"})
+		if r.OK || r.Extra["matches"] != float64(7) {
+			t.Fatalf("7-match click: %+v", r)
+		}
+		if samples, _ := r.Extra["samples"].([]any); len(samples) != 5 {
+			t.Fatalf("samples len = %d (%+v), want 5", len(samples), samples)
+		}
+
+		// clicktext: exact:false without index fails with matches=2 and clicks neither.
+		if r := send(Command{Action: "clicktext", Text: "Save", Exact: boolPtr(false)}); r.OK || r.Extra["matches"] != float64(2) {
+			t.Fatalf("substring clicktext without index must fail with matches=2: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "none" {
+			t.Fatalf("ambiguous clicktext mutated page: %+v", c)
+		}
+
+		// clicktext: exact:false with index=1 clicks "Save and continue".
+		if r := send(Command{Action: "clicktext", Text: "Save", Exact: boolPtr(false), Index: intPtr(1)}); !r.OK {
+			t.Fatalf("substring clicktext index 1: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "save-continue" {
+			t.Fatalf("clicked = %v, want save-continue", c.Extra["html"])
+		}
+
+		// clicktext: omitted exact defaults to true and clicks only "Save".
+		if r := send(Command{Action: "clicktext", Text: "Save"}); !r.OK {
+			t.Fatalf("default exact clicktext: %+v", r)
+		}
+		if c := send(Command{Action: "html", Selector: "#clicked"}); c.Extra["html"] != "save" {
+			t.Fatalf("clicked = %v, want save", c.Extra["html"])
+		}
+
+		// Password inputs in ambiguous samples are masked as (filled) and never leak secret values.
+		if r := send(Command{Action: "fillcred", Selector: "#pw1", Field: "pass"}); !r.OK {
+			t.Fatalf("fillcred #pw1: %+v", r)
+		}
+		pwErr := send(Command{Action: "fillcred", Selector: ".dup-pw", Field: "pass"})
+		if pwErr.OK || pwErr.Extra["matches"] != float64(2) {
+			t.Fatalf("ambiguous password fillcred: %+v", pwErr)
+		}
+		sampleStr := fmt.Sprint(pwErr.Extra["samples"])
+		if strings.Contains(sampleStr, "hunter2") || !strings.Contains(sampleStr, "(filled)") {
+			t.Fatalf("password sample leaked or not masked: %s", sampleStr)
+		}
+	})
+
+	t.Run("text, html, and controls report truncation flags accurately", func(t *testing.T) {
+		send(Command{Action: "goto", URL: idp.URL + "/short-text"})
+		r := send(Command{Action: "text"})
+		if !r.OK {
+			t.Fatalf("short text: %+v", r)
+		}
+		if _, hasTrunc := r.Extra["truncated"]; hasTrunc {
+			t.Fatalf("short text must omit truncated: %+v", r)
+		}
+		if _, hasLen := r.Extra["len"]; hasLen {
+			t.Fatalf("short text must omit len: %+v", r)
+		}
+
+		send(Command{Action: "goto", URL: idp.URL + "/long-text"})
+		r = send(Command{Action: "text"})
+		if !r.OK || r.Extra["truncated"] != true {
+			t.Fatalf("long text must set truncated:true: %+v", r)
+		}
+		if gotLen, _ := r.Extra["len"].(float64); gotLen < 3500 {
+			t.Fatalf("long text len = %v, want >= 3500", gotLen)
+		}
+		if len(r.String()) > 3000 {
+			t.Fatalf("long text returned %d bytes, want <= 3000", len(r.String()))
+		}
+
+		send(Command{Action: "goto", URL: idp.URL + "/long-html"})
+		r = send(Command{Action: "html", Selector: "#short"})
+		if !r.OK {
+			t.Fatalf("short html: %+v", r)
+		}
+		if _, hasTrunc := r.Extra["truncated"]; hasTrunc {
+			t.Fatalf("short html must omit truncated: %+v", r)
+		}
+		if _, hasLen := r.Extra["len"]; hasLen {
+			t.Fatalf("short html must omit len: %+v", r)
+		}
+
+		r = send(Command{Action: "html", Selector: "#long"})
+		if !r.OK || r.Extra["truncated"] != true {
+			t.Fatalf("long html must set truncated:true: %+v", r)
+		}
+		if gotLen, _ := r.Extra["len"].(float64); gotLen < 7000 {
+			t.Fatalf("long html len = %v, want >= 7000", gotLen)
+		}
+		if h, _ := r.Extra["html"].(string); len(h) > 6000 {
+			t.Fatalf("long html returned %d bytes, want <= 6000", len(h))
+		}
+
+		// Page 1: only short non-password controls + >70-char password input.
+		send(Command{Action: "goto", URL: idp.URL + "/controls-short-pass"})
+		longSecret := strings.Repeat("S", 90)
+		if fr := send(Command{Action: "fill", Selector: "#pw", Text: longSecret}); !fr.OK {
+			t.Fatalf("fill long password: %+v", fr)
+		}
+		r = send(Command{Action: "controls"})
+		if !r.OK {
+			t.Fatalf("controls short+pass: %+v", r)
+		}
+		if _, hasTrunc := r.Extra["truncated"]; hasTrunc {
+			t.Fatalf("short controls + long password must omit top-level truncated: %+v", r)
+		}
+		if strings.Contains(fmt.Sprint(r.Extra["controls"]), longSecret) {
+			t.Fatalf("controls leaked password value")
+		}
+		ctrls, _ := r.Extra["controls"].([]any)
+		var sawPW bool
+		for _, item := range ctrls {
+			m, _ := item.(map[string]any)
+			if _, has := m["truncated"]; has {
+				t.Fatalf("short/password control must omit truncated: %+v", m)
+			}
+			if _, has := m["len"]; has {
+				t.Fatalf("short/password control must omit len: %+v", m)
+			}
+			if m["id"] == "pw" {
+				sawPW = true
+				if m["text"] != "(filled)" {
+					t.Fatalf("password text = %v, want (filled)", m["text"])
+				}
+			}
+		}
+		if !sawPW {
+			t.Fatalf("password control not found in %+v", ctrls)
+		}
+
+		// Page 2: includes a >70-char non-password control alongside a short control.
+		send(Command{Action: "goto", URL: idp.URL + "/controls-long"})
+		r = send(Command{Action: "controls"})
+		if !r.OK || r.Extra["truncated"] != true {
+			t.Fatalf("long controls must set top-level truncated:true: %+v", r)
+		}
+		ctrls, _ = r.Extra["controls"].([]any)
+		var sawLong, sawShort bool
+		for _, item := range ctrls {
+			m, _ := item.(map[string]any)
+			switch m["id"] {
+			case "longbtn":
+				sawLong = true
+				if m["truncated"] != true || m["len"] != float64(95) {
+					t.Fatalf("longbtn metadata = %+v, want truncated:true len:95", m)
+				}
+				if txt, _ := m["text"].(string); len(txt) != 70 {
+					t.Fatalf("longbtn text len = %d, want 70", len(txt))
+				}
+			case "ok":
+				sawShort = true
+				if _, has := m["truncated"]; has {
+					t.Fatalf("short control must omit truncated: %+v", m)
+				}
+				if _, has := m["len"]; has {
+					t.Fatalf("short control must omit len: %+v", m)
+				}
+			}
+		}
+		if !sawLong || !sawShort {
+			t.Fatalf("expected both longbtn and ok in %+v", ctrls)
+		}
+	})
+
+	t.Run("azure confirm watcher variants click confirm and never reject", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			path     string
+			match    string
+			selector string
+		}{
+			{"legacy confirm", "/confirm", "trying to sign in", "#idSIButton9"},
+			{"approve sign-in", "/confirm-approve", "approve sign-in on another device", `input[value="Approve"]`},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				beforeApprove := idp.count("/appverify")
+				beforeReject := idp.count("/rejected")
+				send(Command{Action: "goto", URL: idp.URL + tc.path})
+				txt := send(Command{Action: "text"})
+				if !txt.OK || !strings.Contains(strings.ToLower(txt.String()), tc.match) {
+					t.Fatalf("text on %s did not match %q: %+v", tc.path, tc.match, txt)
+				}
+				if r := send(Command{Action: "click", Selector: tc.selector}); !r.OK {
+					t.Fatalf("click %s: %+v", tc.selector, r)
+				}
+				if r := send(Command{Action: "waiturl", Pattern: `/appverify$`, MS: 5000}); !r.OK {
+					t.Fatalf("waiturl /appverify: %+v", r)
+				}
+				if got := idp.count("/appverify"); got != beforeApprove+1 {
+					t.Fatalf("/appverify hits = %d, want %d", got, beforeApprove+1)
+				}
+				if got := idp.count("/rejected"); got != beforeReject {
+					t.Fatalf("/rejected hits = %d, want %d (reject button must never be clicked)", got, beforeReject)
+				}
+			})
+		}
+	})
 
 	t.Run("status answers while an action holds the page", func(t *testing.T) {
 		send(Command{Action: "goto", URL: idp.URL + "/password"})

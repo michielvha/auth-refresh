@@ -74,10 +74,11 @@ $L park <lane>             # about:blank: kills a live challenge, keeps cookies
 Exit code 3 from any `lane` command means the lane is not running.
 
 Driver actions: `goto {url}`, `fill {selector,text}`, `fillcred {selector,field}`,
-`click {selector}`, `clicktext {text,exact}`, `press {key}`, `select`, `text`,
-`textfull {file}`, `html {selector}`, `controls` (password values show as `(filled)`), `waiturl {pattern,ms}`,
-`wait {ms}`, `shot {file}`, `state {file}`, `quit`.
-Selector actions (`click`, `fill`, `fillcred`, `select`, `html`) and `clicktext` fail without acting when more than one element matches, returning `matches` and up to 5 `samples`; narrow the selector or pass a zero-based `"index"` to disambiguate. `clicktext` defaults to exact whole-text matching (`"exact": true`); pass `"exact": false` for substring matching.
+`click {selector}`, `clicktext {text,exact}`, `press {key}`, `typelines {lines}`,
+`select`, `upload {selector,files,chooser}`, `download {selector,file}`,
+`text`, `textfull {file}`, `html {selector}`, `controls` (password values show as `(filled)`),
+`waiturl {pattern,ms}`, `wait {ms}`, `shot {file}`, `state {file}`, `quit`.
+Selector actions (`click`, `fill`, `fillcred`, `select`, `html`, `upload`, `download`) and `clicktext` fail without acting when more than one element matches, returning `matches` and up to 5 `samples`; narrow the selector or pass a zero-based `"index"` to disambiguate. `clicktext` defaults to exact whole-text matching (`"exact": true`); pass `"exact": false` for substring matching.
 When `text`, `html`, or `controls` cuts its output, the reply includes `"truncated": true` and `"len"` (the full length on `text`, `html`, and each cut `controls` entry; password fields never report `truncated` or `len`). If you see `"truncated": true`, switch to `textfull` for page text or a narrower `html` selector.
 
 **Pick the lane from what you are logging into, never from what is warm.** A

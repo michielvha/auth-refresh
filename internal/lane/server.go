@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/michielvha/auth-refresh/internal/browserruntime"
 	"github.com/michielvha/auth-refresh/internal/config"
@@ -507,11 +508,16 @@ func (s *server) act(c Command, out map[string]any) error {
 		return p.WaitForURL(re, playwright.PageWaitForURLOptions{Timeout: ms(c.MS, 60000)})
 	case "text":
 		t, err := bodyText(p)
-		if len(t) > 3000 {
-			t = t[:3000]
+		if err != nil {
+			return err
 		}
-		out["text"] = t
-		return err
+		clipped, fullLen, truncated := truncateUTF8(t, 3000)
+		out["text"] = clipped
+		if truncated {
+			out["truncated"] = true
+			out["len"] = fullLen
+		}
+		return nil
 	case "textfull":
 		f, err := SafeOutFile(s.paths.Out, c.File, "page.txt")
 		if err != nil {
@@ -525,15 +531,30 @@ func (s *server) act(c Command, out map[string]any) error {
 		return os.WriteFile(f, []byte(t), 0o600)
 	case "html":
 		h, err := first().InnerHTML(playwright.LocatorInnerHTMLOptions{Timeout: ms(c.MS, actionTimeout)})
-		if len(h) > 6000 {
-			h = h[:6000]
+		if err != nil {
+			return err
 		}
-		out["html"] = h
-		return err
+		clipped, fullLen, truncated := truncateUTF8(h, 6000)
+		out["html"] = clipped
+		if truncated {
+			out["truncated"] = true
+			out["len"] = fullLen
+		}
+		return nil
 	case "controls":
 		v, err := p.Evaluate(controlsJS)
-		out["controls"] = v
-		return err
+		if err != nil {
+			return err
+		}
+		if m, ok := v.(map[string]any); ok {
+			out["controls"] = m["controls"]
+			if trunc, _ := m["truncated"].(bool); trunc {
+				out["truncated"] = true
+			}
+		} else {
+			out["controls"] = v
+		}
+		return nil
 	case "shot":
 		f, err := SafeOutFile(s.paths.Out, c.File, "shot.png")
 		if err != nil {
@@ -647,12 +668,32 @@ func bodyText(p playwright.Page) (string, error) {
 	return "", err
 }
 
+// truncateUTF8 caps s to at most maxBytes on a valid UTF-8 rune boundary,
+// returning the clipped string, the original byte length, and whether s was cut.
+func truncateUTF8(s string, maxBytes int) (string, int, bool) {
+	if len(s) <= maxBytes {
+		return s, len(s), false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut], len(s), true
+}
+
 const controlsJS = `() => { const o = [];
   document.querySelectorAll('input,button,a,[role=button],select,textarea').forEach(el => {
     const r = el.getBoundingClientRect();
     const isSecret = el.type === 'password';
-    o.push({tag: el.tagName, type: el.type || null, id: el.id || null, name: el.name || null,
-      text: isSecret ? (el.value ? '(filled)' : '') : (el.innerText || el.value || el.placeholder || '').trim().slice(0, 70),
-      visible: r.width > 0 && r.height > 0});
+    const raw = isSecret ? '' : (el.innerText || el.value || el.placeholder || '').trim();
+    const entry = {tag: el.tagName, type: el.type || null, id: el.id || null, name: el.name || null,
+      text: isSecret ? (el.value ? '(filled)' : '') : raw.slice(0, 70),
+      visible: r.width > 0 && r.height > 0};
+    if (!isSecret && raw.length > 70) {
+      entry.truncated = true;
+      entry.len = raw.length;
+    }
+    o.push(entry);
   });
-  return o.filter(f => f.visible && (f.text || f.name || f.id)); }`
+  const list = o.filter(f => f.visible && (f.text || f.name || f.id));
+  return {controls: list, truncated: list.some(f => f.truncated === true)}; }`

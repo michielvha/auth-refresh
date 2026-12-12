@@ -77,6 +77,7 @@ Driver actions: `goto {url}`, `fill {selector,text}`, `fillcred {selector,field}
 `click {selector}`, `clicktext {text}`, `press {key}`, `select`, `text`,
 `textfull {file}`, `html {selector}`, `controls` (password values show as `(filled)`), `waiturl {pattern,ms}`,
 `wait {ms}`, `shot {file}`, `state {file}`, `quit`.
+When `text`, `html`, or `controls` cuts its output, the reply includes `"truncated": true` and `"len"` (the full length on `text`, `html`, and each cut `controls` entry; password fields never report `truncated` or `len`). If you see `"truncated": true`, switch to `textfull` for page text or a narrower `html` selector.
 
 **Pick the lane from what you are logging into, never from what is warm.** A
 cached IdP session outranks whatever username you type, so a login in the

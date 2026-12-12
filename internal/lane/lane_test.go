@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/michielvha/auth-refresh/internal/config"
 )
@@ -148,5 +149,34 @@ func TestShortErrDropsTheNpxBanner(t *testing.T) {
 	got := shortErr(err)
 	if strings.Contains(got, "npx") || !strings.Contains(got, "Executable doesn't exist") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestTruncateUTF8(t *testing.T) {
+	tests := []struct {
+		name      string
+		in        string
+		maxBytes  int
+		wantOut   string
+		wantFull  int
+		wantTrunc bool
+	}{
+		{"short", "hello", 10, "hello", 5, false},
+		{"exact limit", "hello", 5, "hello", 5, false},
+		{"over limit ascii", "abcdefghij", 5, "abcde", 10, true},
+		{"over limit multibyte boundary", "abécd", 3, "ab", 6, true},
+		{"over limit multibyte exact rune", "abécd", 4, "abé", 6, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, full, trunc := truncateUTF8(tt.in, tt.maxBytes)
+			if got != tt.wantOut || full != tt.wantFull || trunc != tt.wantTrunc {
+				t.Fatalf("truncateUTF8(%q, %d) = (%q, %d, %v), want (%q, %d, %v)",
+					tt.in, tt.maxBytes, got, full, trunc, tt.wantOut, tt.wantFull, tt.wantTrunc)
+			}
+			if !utf8.ValidString(got) {
+				t.Fatalf("output %q is not valid UTF-8", got)
+			}
+		})
 	}
 }

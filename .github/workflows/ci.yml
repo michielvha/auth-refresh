@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: michielvha/go-ci-action@da19bdfe5d21dd4e7b5f5329a7b9185d9d177761 # v0.1.5
+      - uses: michielvha/go-ci-action@287fb749175237391a3513e87eb1a1cba9a84a49 # v0.1.8
 
   # The lane tests drive a real headless Chromium against a fake IdP. setup
   # fails if the downloaded browser cannot start, and AUTH_REFRESH_E2E=1 turns a
@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: vhco-pro/version-workflow/.github/workflows/version.yml@57e739c366b323aad0961e8c53c6a3a769c90622 # v0.1.4
+    uses: vhco-pro/version-workflow/.github/workflows/version.yml@24b50f46bd54bf5a44c05c961ea8eafb94a7dfcb # v0.1.6
     with:
       release-app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
     secrets:

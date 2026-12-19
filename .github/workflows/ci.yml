@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: michielvha/go-ci-action@a3409af361ddcab94e0a8ce8199986d0cab9d10b # v0.1.9
+      - uses: michielvha/go-ci-action@197db05fb17f1451e688fb2892ce8b82bc71b0b1 # v0.1.10
 
   # The lane tests drive a real headless Chromium against a fake IdP. setup
   # fails if the downloaded browser cannot start, and AUTH_REFRESH_E2E=1 turns a
